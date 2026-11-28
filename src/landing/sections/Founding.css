@@ -1,0 +1,46 @@
+/* ================= Landing: Founding institutes (big marquee + offer line) ================= */
+.landing .lp-found { padding: 96px 0 104px; overflow: hidden; }
+
+.landing .lp-found__marquee {
+  /* Fade both edges so words glide in and out */
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+.landing .lp-found__track { display: flex; width: max-content; animation: lp-marquee 38s linear infinite; }
+.landing .lp-found__marquee:hover .lp-found__track { animation-play-state: paused; }
+@keyframes lp-marquee { to { transform: translateX(-50%); } }
+
+.landing .lp-found__strip { display: flex; flex: none; }
+.landing .lp-found__word {
+  display: inline-flex;
+  align-items: center;
+  gap: 40px;
+  padding-right: 40px;
+  font-size: clamp(48px, 8vw, 112px);
+  font-weight: var(--fw-medium);
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+  color: var(--color-primary);
+  white-space: nowrap;
+}
+.landing .lp-found__word.is-outline { color: transparent; -webkit-text-stroke: 1.5px var(--color-primary); }
+.landing .lp-found__star { font-size: 0.4em; color: var(--color-teal-light); -webkit-text-stroke: 0; }
+
+.landing .lp-found__offer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  margin-top: 48px;
+}
+.landing .lp-found__offer p { max-width: 640px; margin: 0; font-size: 20px; line-height: 1.5; letter-spacing: -0.01em; color: var(--color-gray-500); }
+.landing .lp-found__offer strong { font-weight: var(--fw-semibold); color: var(--color-black); }
+
+@media (max-width: 760px) {
+  .landing .lp-found { padding: 64px 0 72px; }
+  .landing .lp-found__offer { flex-direction: column; align-items: flex-start; }
+  .landing .lp-found__offer p { font-size: 17px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing .lp-found__track { animation: none; }
+}

@@ -1,0 +1,203 @@
+/* ================= Landing: Fair to students (one student's exam as a timeline) ================= */
+.landing .lp-fair { padding: 112px 0 104px; }
+
+.landing .lp-fair__head { display: flex; flex-direction: column; align-items: flex-start; }
+.landing .lp-fair__head .lp-section-lead { max-width: 560px; }
+
+.landing .lp-fair__who {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 48px;
+  font-size: 14px;
+  color: var(--color-gray-500);
+}
+.landing .lp-fair__who strong { color: var(--color-black); font-weight: var(--fw-semibold); }
+.landing .lp-fair__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--color-sand);
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: var(--fw-semibold);
+}
+
+/* ---- The journey ---- */
+.landing .lp-journey { position: relative; margin-top: 32px; }
+
+.landing .lp-journey__list {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Line runs from the first dot to the last (dots sit in the middle of each column) */
+.landing .lp-journey__line {
+  position: absolute;
+  top: 41px; /* time (20) + gap (14) + half the dot (8) - 1 */
+  left: calc(100% / 12);
+  right: calc(100% / 12);
+  height: 2px;
+  background: var(--color-gray-100);
+}
+.landing .lp-journey__progress {
+  position: absolute;
+  inset: 0;
+  background: var(--color-primary);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--run) linear;
+}
+.landing .lp-journey.is-in .lp-journey__progress { transform: scaleX(1); }
+
+/* The 2 offline minutes: dashed yellow between "Wi-Fi drops" and "Back in" */
+.landing .lp-journey__offline {
+  position: absolute;
+  top: 0;
+  left: 40%;
+  width: 20%;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--color-warning) 0 6px, var(--color-white) 6px 11px);
+  opacity: 0;
+  transition: opacity 0.3s ease calc(var(--run) * 0.4);
+}
+.landing .lp-journey__offline-label {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: rgb(252 200 0 / 0.2);
+  font-size: 11px;
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+.landing .lp-journey.is-in .lp-journey__offline { opacity: 1; }
+
+/* Marker that travels with the progress (a full-width rail slides in from the left) */
+.landing .lp-journey__rail {
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  transition: transform var(--run) linear;
+}
+.landing .lp-journey__marker {
+  position: absolute;
+  top: -8px;
+  right: -9px;
+  width: 18px;
+  height: 18px;
+  border: 3px solid var(--color-white);
+  border-radius: 50%;
+  background: var(--color-primary);
+  box-shadow: 0 0 0 6px rgb(23 78 79 / 0.15), 0 6px 14px rgb(23 78 79 / 0.35);
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+.landing .lp-journey.is-in .lp-journey__rail { transform: none; }
+.landing .lp-journey.is-in .lp-journey__marker { opacity: 1; animation: lp-marker-out 0.5s ease calc(var(--run) + 0.4s) forwards; }
+@keyframes lp-marker-out { to { opacity: 0; transform: scale(0.6); } }
+
+/* ---- Moments ---- */
+.landing .lp-moment { display: flex; flex-direction: column; align-items: center; padding: 0 12px; text-align: center; }
+.landing .lp-moment__time {
+  height: 20px;
+  margin-bottom: 14px;
+  font-size: 12px;
+  font-weight: var(--fw-semibold);
+  color: var(--color-gray-400);
+  font-variant-numeric: tabular-nums;
+  transition: color 0.3s ease var(--at);
+}
+.landing .lp-moment__dot {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid var(--color-gray-200);
+  border-radius: 50%;
+  background: var(--color-white);
+  transition: background-color 0.3s ease var(--at), border-color 0.3s ease var(--at), box-shadow 0.4s ease var(--at), transform 0.4s var(--lp-ease) var(--at);
+}
+.landing .lp-moment__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 20px;
+  opacity: 0.35;
+  transform: translateY(6px);
+  transition: opacity 0.5s ease var(--at), transform 0.6s var(--lp-ease) var(--at);
+}
+.landing .lp-moment__title { font-size: 15px; font-weight: var(--fw-semibold); letter-spacing: -0.01em; }
+.landing .lp-moment__text { font-size: 13px; line-height: 1.5; color: var(--color-gray-500); }
+
+/* Reached */
+.landing .lp-journey.is-in .lp-moment__time { color: var(--color-black); }
+.landing .lp-journey.is-in .lp-moment__dot { border-color: var(--color-primary); background: var(--color-primary); box-shadow: 0 0 0 5px var(--color-mint); transform: scale(1.1); }
+.landing .lp-journey.is-in .lp-moment.is-warning .lp-moment__dot { border-color: var(--color-warning); background: var(--color-warning); box-shadow: 0 0 0 5px rgb(252 200 0 / 0.2); }
+.landing .lp-journey.is-in .lp-moment.is-done .lp-moment__dot { border-color: var(--color-success); background: var(--color-success); box-shadow: 0 0 0 5px rgb(0 166 62 / 0.15); }
+.landing .lp-journey.is-in .lp-moment__body { opacity: 1; transform: none; }
+
+/* ---- Pull quote ---- */
+.landing .lp-fair__quote {
+  max-width: 980px;
+  text-wrap: balance;
+  margin: 64px 0 0;
+  padding-left: 22px;
+  border-left: 3px solid var(--color-primary);
+  font-size: clamp(22px, 2.4vw, 28px);
+  font-weight: var(--fw-medium);
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+}
+.landing .lp-fair__quote span { color: var(--color-gray-500); }
+
+/* ---- Phones & tablets: vertical timeline ---- */
+@media (max-width: 900px) {
+  .landing .lp-fair { padding: 72px 0; }
+  .landing .lp-journey__list { grid-template-columns: minmax(0, 1fr); }
+  .landing .lp-moment {
+    display: grid;
+    grid-template-columns: 48px 16px minmax(0, 1fr);
+    column-gap: 16px;
+    align-items: start;
+    padding: 0 0 28px;
+    text-align: left;
+  }
+  .landing .lp-moment__time { height: auto; margin: 0; line-height: 18px; }
+  .landing .lp-moment__dot { margin-top: 1px; }
+  .landing .lp-moment__body { margin-top: 0; }
+
+  .landing .lp-journey__line { top: 10px; bottom: 36px; left: 71px; right: auto; width: 2px; height: auto; }
+  .landing .lp-journey__progress { transform: scaleY(0); transform-origin: top; }
+  .landing .lp-journey.is-in .lp-journey__progress { transform: scaleY(1); }
+  .landing .lp-journey__offline {
+    top: 40%;
+    left: 0;
+    width: 2px;
+    height: 20%;
+    background: repeating-linear-gradient(180deg, var(--color-warning) 0 6px, var(--color-white) 6px 11px);
+  }
+  .landing .lp-journey__offline-label { display: none; }
+  .landing .lp-journey__rail { transform: translateY(-100%); }
+  .landing .lp-journey__marker { top: auto; right: -8px; bottom: -9px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing .lp-journey__progress,
+  .landing .lp-journey__offline,
+  .landing .lp-journey__rail,
+  .landing .lp-journey__marker,
+  .landing .lp-moment__time,
+  .landing .lp-moment__dot,
+  .landing .lp-moment__body { transition: none; }
+  .landing .lp-journey__marker { display: none; }
+}

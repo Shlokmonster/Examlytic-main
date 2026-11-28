@@ -17,6 +17,7 @@ import { ExamActivityProvider } from "./context/ExamActivityProvider";
 import Diagnostics from "./Pages/Diagnostics";
 import Loader from "./Components/common/Loader";
 import AdminV2Routes from "./admin-v2/AdminV2Routes";
+import Landing from "./landing/Landing";
 
 /**
  * Route protection wrapper:
@@ -55,6 +56,9 @@ function App() {
     <Routes>
       {/* Public / Authentication Route */}
       <Route path="/login" element={<Login />} />
+
+      {/* Public landing page. Preview route while it's being built; `/` switches to it at the end. */}
+      <Route path="/landing" element={<Landing />} />
 
       {/* Common Exam Routes (Accessible by authenticated users) */}
       <Route
