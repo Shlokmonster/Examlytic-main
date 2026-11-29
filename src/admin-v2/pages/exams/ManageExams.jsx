@@ -16,6 +16,7 @@ import {
   LuDna,
   LuFileText,
   LuFlaskConical,
+  LuGlobe,
   LuLandmark,
   LuLayoutGrid,
   LuList,
@@ -95,6 +96,13 @@ function ExamCover({ exam, status }) {
           <LuLock aria-hidden="true" /> Locked
         </span>
       )}
+      <span
+        className="v2-exam-card__access"
+        title={exam.access_mode === 'assigned' ? 'Only assigned students can join' : 'Anyone with the code can join'}
+      >
+        {exam.access_mode === 'assigned' ? <LuUsers aria-hidden="true" /> : <LuGlobe aria-hidden="true" />}
+        {exam.access_mode === 'assigned' ? 'Assigned' : 'Open'}
+      </span>
     </div>
   );
 }
@@ -115,7 +123,7 @@ function ExamCard({ exam, highlighted, onOpen, menuItems }) {
       </ul>
       <div className="v2-exam-card__title-row">
         <h3 className="v2-exam-card__title">{exam.title}</h3>
-        <span className="v2-badge">{exam.className}</span>
+        {exam.className && <span className="v2-badge">{exam.className}</span>}
         <RowMenu label={`Actions for ${exam.title}`} items={menuItems} />
       </div>
       <button type="button" className={`v2-exam-card__cta ${highlighted ? 'is-filled' : ''}`} onClick={onOpen}>

@@ -1,7 +1,7 @@
 /**
  * Question format helpers.
  *
- * Stored format (exams.questions, old CreateExam, JSON import, Groq output):
+ * Stored format (exams.questions, JSON import, Groq output):
  *   { id?, question, type: 'mcq' | 'answerable', optionA..optionD, correct_answer, marks? }
  * Builder format (v2 editor):
  *   { id, type: 'mcq' | 'written', text, options: [4], correct: 0-3, expected: '', marks, source_id? }
@@ -79,7 +79,7 @@ export function questionIssues(q) {
 
 /**
  * Validate an imported JSON array in the stored format.
- * Same rules as the old CreateExam importer (src/Pages/CreateExam.jsx ~604).
+ * Same rules as the old admin's importer (removed in Phase 11).
  * Returns { questions } or { error }.
  */
 export function parseImportedJson(text) {

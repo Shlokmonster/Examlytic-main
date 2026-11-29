@@ -6,6 +6,9 @@
 begin;
 set local lock_timeout = '5s';
 
+-- 20261130000100 changed admin_list_exams_v1's return type; drop it (rolled
+-- back) so this older version can be re-created for the trial.
+drop function if exists public.admin_list_exams_v1();
 \ir ../migrations/20261129000200_exams_lifecycle_and_codes.sql
 
 create or replace function pg_temp.act_as(p_uid uuid) returns void language plpgsql as $$

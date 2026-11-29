@@ -86,6 +86,11 @@ export default function InviteStudentsModal({ open, onClose, exams }) {
               </Button>
             </div>
           </div>
+          {selected?.access_mode === 'assigned' && (
+            <p className="v2-field__hint v2-invite__note">
+              Only students assigned to this exam can join with this code. Change it in Exams ⋮ → Who can join.
+            </p>
+          )}
         </>
       )}
     </Modal>

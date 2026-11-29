@@ -52,7 +52,12 @@ function ExamStatusCheck() {
         if (!isMissingFunctionError(rpcError)) throw rpcError;
 
         // Fallback for databases without the RPC (old behaviour).
-        const { data, error: fetchError } = await supabase.from('exams').select('*').eq('id', id).maybeSingle();
+        // Never the questions column (answer keys; it can't be read on current databases).
+        const { data, error: fetchError } = await supabase
+          .from('exams')
+          .select('id, title, subject, class_name, instructions, duration_minutes, support_email, is_active, status, code, start_at, end_at')
+          .eq('id', id)
+          .maybeSingle();
         if (fetchError) throw fetchError;
         if (!data) {
           setError('Exam not found');
@@ -60,7 +65,7 @@ function ExamStatusCheck() {
         }
         setExam({
           ...data,
-          question_count: Array.isArray(data.questions) ? data.questions.length : 0,
+          question_count: 0,
           availability: data.is_active ? 'open' : 'locked',
         });
       } catch (err) {

@@ -31,7 +31,7 @@ const placeholderPages = NAV_SECTIONS.flatMap((s) => s.items).filter(
   (item) => !item.end && !BUILT_PAGES[toPath(item.to)],
 );
 
-/** All routes under /v2/admin/*. Mounted from App.jsx behind the admin ProtectedRoute. */
+/** All routes under /admin/*. Mounted from App.jsx behind the admin ProtectedRoute. */
 export default function AdminV2Routes() {
   return (
     <Routes>

@@ -51,6 +51,7 @@ export function mapExamCard(row) {
     questionCount: Number(row.question_count) || 0,
     live_count: Number(row.live_count) || 0,
     attempt_count: Number(row.attempt_count) || 0,
+    access_mode: row.access_mode === 'assigned' ? 'assigned' : 'open',
     coverUrl: null,
     updated_at: row.updated_at || row.created_at || null,
   };

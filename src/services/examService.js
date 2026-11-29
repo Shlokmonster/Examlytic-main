@@ -25,22 +25,19 @@ export const HEARTBEAT_INTERVAL_MS = 15000;
 export const INTERRUPTED_THRESHOLD_SECONDS = 45;
 
 /**
- * Fetch sanitized exam configuration for student
- * Uses server-side question sanitization RPC if available
+ * Fetch sanitized exam configuration for student.
+ * Uses the server-side sanitization RPC (questions without answer keys). The
+ * direct table read is only for older databases that don't have the RPC: any
+ * other RPC error (e.g. no active attempt) is passed on, never worked around.
  */
 export const fetchExamDetails = async (examId) => {
-  try {
-    const { data: rpcData, error: rpcError } = await supabase
-      .rpc('get_student_exam_questions_v1', { p_exam_id: examId });
+  const { data: rpcData, error: rpcError } = await supabase
+    .rpc('get_student_exam_questions_v1', { p_exam_id: examId });
 
-    if (!rpcError && rpcData) {
-      return rpcData;
-    }
-  } catch (err) {
-    console.warn('[examService] RPC get_student_exam_questions_v1 fallback:', err);
-  }
+  if (!rpcError && rpcData) return rpcData;
+  if (rpcError && !isMissingFunctionError(rpcError)) throw rpcError;
+  console.warn('[examService] get_student_exam_questions_v1 missing, reading the exam directly');
 
-  // Graceful fallback to direct table query
   const { data: tableData, error: tableError } = await supabase
     .from('exams')
     .select('*')

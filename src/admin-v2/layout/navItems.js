@@ -10,7 +10,7 @@ import {
   LuUserRound,
 } from 'react-icons/lu';
 
-export const ADMIN_V2_BASE = '/v2/admin';
+export const ADMIN_V2_BASE = '/admin';
 
 export const NAV_SECTIONS = [
   {

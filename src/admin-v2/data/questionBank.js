@@ -77,7 +77,8 @@ export async function deleteBankQuestions(ids) {
  * Resolves { added, skipped }.
  */
 export async function importExamQuestions(examId) {
-  const exam = await run(db.from('exams').select('subject, questions').eq('id', examId).single());
+  // admin_get_exam_v1: the questions column can't be read from the table.
+  const exam = await rpc('admin_get_exam_v1', { p_exam_id: examId });
   const total = Array.isArray(exam?.questions) ? exam.questions.length : 0;
   const { added } = await insertUnique(examQuestionsToBank(exam?.questions, exam?.subject));
   return { added, skipped: total - added };

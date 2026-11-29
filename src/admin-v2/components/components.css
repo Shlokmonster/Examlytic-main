@@ -1629,3 +1629,4 @@
   letter-spacing: 0.08em;
   color: var(--color-primary);
 }
+.admin-v2 .v2-invite__note { margin: 0; font-size: var(--fs-body-3); }

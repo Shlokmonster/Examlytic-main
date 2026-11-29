@@ -12,7 +12,7 @@
  *                      remove students' attempts otherwise)
  * Migration: supabase/migrations/20261129000200_exams_lifecycle_and_codes.sql
  */
-import { currentUserId, db, rpc, run } from './db';
+import { DataError, currentUserId, db, rpc, run } from './db';
 import { defineQuery, fetchCached, invalidate } from './useData';
 import { mapExamCard, mapOverview, questionStats } from './mappers/exams';
 
@@ -61,13 +61,22 @@ export async function deleteExam(id) {
 
 /** Copy of an exam as a new Draft (no schedule). Returns the new exam card. */
 export async function duplicateExam(id) {
-  const src = await run(
-    db
-      .from('exams')
-      .select('title, subject, class_name, duration_minutes, support_email, instructions, questions')
-      .eq('id', id)
-      .single(),
-  );
+  // admin_get_exam_v1: the questions column can't be read from the table.
+  const exam = await rpc('admin_get_exam_v1', { p_exam_id: id });
+  if (!exam) throw new DataError('not_found', 'That exam no longer exists.');
+  const src = {
+    title: exam.title,
+    subject: exam.subject,
+    class_name: exam.class_name,
+    duration_minutes: exam.duration_minutes,
+    support_email: exam.support_email,
+    instructions: exam.instructions,
+    questions: exam.questions,
+    pass_percentage: exam.pass_percentage,
+    results_visibility: exam.results_visibility,
+    access_mode: exam.access_mode,
+    access_classes: exam.access_classes,
+  };
   const createdBy = await currentUserId();
   const inserted = await run(
     db
@@ -81,9 +90,9 @@ export async function duplicateExam(id) {
         end_at: null,
         created_by: createdBy,
       })
-      .select('id, title, subject, class_name, status, code, start_at, end_at, is_active, duration_minutes, created_at, updated_at, questions')
+      .select('id, title, subject, class_name, status, code, start_at, end_at, is_active, duration_minutes, created_at, updated_at, access_mode')
       .single(),
   );
   invalidate('exams');
-  return mapExamCard({ ...inserted, ...questionStats(inserted.questions) });
+  return mapExamCard({ ...inserted, ...questionStats(src.questions) });
 }

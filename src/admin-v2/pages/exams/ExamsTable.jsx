@@ -50,6 +50,7 @@ export default function ExamsTable({ exams, menuItemsFor, onOpen, onCopyCode, on
                         {e.live_count} taking now
                       </span>
                     )}
+                    <span className="v2-exams-table__access">{e.access_mode === 'assigned' ? 'Assigned students' : 'Open to anyone'}</span>
                   </div>
                 </td>
                 <td className="v2-dtable__muted">{e.start_at ? formatWhen(e.start_at) : status === 'draft' ? '—' : 'Anytime'}</td>

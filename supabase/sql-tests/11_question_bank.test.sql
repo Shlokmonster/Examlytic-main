@@ -65,8 +65,9 @@ from public.admin_list_question_bank_v1() where id = :'q1';
 
 delete from public.question_bank where id = :'q2';
 select case when count(*) = 0 then 'PASS' else 'FAIL' end || ' admin can delete a bank question' from public.question_bank where id = :'q2';
-select case when count(*) = 1 then 'PASS' else 'FAIL' end || ' ...and exams keep their own copies'
-from public.exams where title = '[TEST] bank A' and questions->0->>'question' = 'Unit of force?';
+-- questions can't be read from the table (20261130000100): use the admin function.
+select case when public.admin_get_exam_v1((select id from public.exams where title = '[TEST] bank A'))->'questions'->0->>'question' = 'Unit of force?'
+       then 'PASS' else 'FAIL' end || ' ...and exams keep their own copies';
 
 \echo '--- students cannot see or change the bank'
 select pg_temp.act_as(:'s1');

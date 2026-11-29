@@ -324,7 +324,7 @@ function Builder({ initial }) {
   );
 }
 
-/** /v2/admin/exams/new and /v2/admin/exams/:id/edit */
+/** /admin/exams/new and /admin/exams/:id/edit */
 export default function ExamBuilder() {
   const { id } = useParams();
   const editing = useData(getExamForEdit, id ?? null);
