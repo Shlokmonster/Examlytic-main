@@ -7,6 +7,7 @@ import {
   LuBookOpen,
   LuCalculator,
   LuCalendar,
+  LuChartColumn,
   LuChevronLeft,
   LuChevronRight,
   LuClock,
@@ -236,6 +237,9 @@ export default function ManageExams({ search = '' }) {
         ? [{ label: 'Monitor live', icon: LuTv, onSelect: () => navigate(`${ADMIN_V2_BASE}/live-monitor?exam=${e.id}`) }]
         : []),
       ...(e.code ? [{ label: 'Copy join code', icon: LuCopy, onSelect: () => copyCode(e) }] : []),
+      ...(e.attempt_count > 0
+        ? [{ label: 'View results', icon: LuChartColumn, onSelect: () => navigate(`${ADMIN_V2_BASE}/results?exam=${e.id}`) }]
+        : []),
       { label: 'Who can join', icon: LuUsers, onSelect: () => setAccessFor({ open: true, exam: e }) },
       { label: 'Duplicate', icon: LuCopyPlus, onSelect: () => duplicate(e) },
       e.is_active

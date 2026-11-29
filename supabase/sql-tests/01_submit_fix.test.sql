@@ -17,7 +17,9 @@ select id as student_id from public.users where role = 'student' order by create
 select id as admin_id from public.users where role = 'admin' order by created_at limit 1 \gset
 select e.id as exam_id, jsonb_array_length(e.questions) as qcount
 from public.exams e
-where e.is_active and jsonb_typeof(e.questions) = 'array' and jsonb_array_length(e.questions) > 0
+-- open exams only: assigned ones (20261129000900) refuse students outside their cohorts
+where e.is_active and e.access_mode = 'open' and e.status = 'published' and e.archived_at is null
+  and jsonb_typeof(e.questions) = 'array' and jsonb_array_length(e.questions) > 0
   and not exists (select 1 from jsonb_array_elements(e.questions) q where q->>'type' = 'mcq' and coalesce(q->>'correct_answer','') = '')
 order by jsonb_array_length(e.questions) desc limit 1 \gset
 \echo 'fixture exam question count:' :qcount

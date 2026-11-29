@@ -19,7 +19,10 @@ begin
   execute 'set local role authenticated';
 end $$;
 
-select case when count(*) = 0 then 'PASS' else 'FAIL' end || ' every existing exam is still open' from public.exams where access_mode <> 'open';
+-- Existing exams were all open when this shipped; admins may change that since,
+-- so check the rule that keeps old-admin exams open instead: the column default.
+select case when column_default like '%open%' then 'PASS' else 'FAIL' end || ' exams default to open (old admin keeps working)'
+from information_schema.columns where table_schema = 'public' and table_name = 'exams' and column_name = 'access_mode';
 
 select id as s1, email as s1_email from public.users where role = 'student' order by created_at limit 1 \gset
 select id as s2, email as s2_email from public.users where role = 'student' order by created_at offset 1 limit 1 \gset

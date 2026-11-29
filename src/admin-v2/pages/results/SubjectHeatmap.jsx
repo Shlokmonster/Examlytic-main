@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { getSubjectHeatmap } from '../../data/results';
 import { useData } from '../../data/useData';
-import { Card, SelectPill, Skeleton } from '../../components/ui';
+import { Card, ErrorState, SelectPill, Skeleton } from '../../components/ui';
 
 const PERIODS = [
   { value: 'monthly', label: 'Monthly' },
@@ -18,10 +18,14 @@ const BANDS = [
 ];
 
 const bandFor = (score) => BANDS.find((b) => score < b.max) || BANDS[BANDS.length - 1];
+const PERIOD_NOUN = { monthly: 'months', weekly: 'weeks', yearly: 'years' };
 
-export default function SubjectHeatmap() {
+/** Average score per subject over the last 9 periods. `search` filters subjects. */
+export default function SubjectHeatmap({ search = '' }) {
   const [period, setPeriod] = useState('monthly');
-  const { data, loading } = useData(getSubjectHeatmap, period);
+  const { data, loading, error, refetch } = useData(getSubjectHeatmap, period);
+  const q = search.trim().toLowerCase();
+  const rows = (data?.rows || []).filter((r) => !q || r.subject.toLowerCase().includes(q));
 
   return (
     <Card className="v2-heatmap">
@@ -31,26 +35,44 @@ export default function SubjectHeatmap() {
       </div>
 
       <div className="v2-heatmap__body">
-        {loading || !data ? (
+        {error ? (
+          <ErrorState error={error} onRetry={refetch} style={{ flex: 1 }} />
+        ) : loading || !data ? (
           <Skeleton height={300} />
+        ) : rows.length === 0 ? (
+          <p className="v2-results__empty">
+            {q ? 'No subject matches your search.' : `No exams were taken in the last 9 ${PERIOD_NOUN[period]}.`}
+          </p>
         ) : (
           <table className="v2-heatmap__grid">
             <caption className="v2-sr-only">Average score per subject by {period} period</caption>
+            <thead>
+              <tr>
+                <th scope="col">
+                  <span className="v2-sr-only">Subject</span>
+                </th>
+                {data.columns.map((c) => (
+                  <th key={c} scope="col" className="v2-heatmap__col">
+                    {c}
+                  </th>
+                ))}
+              </tr>
+            </thead>
             <tbody>
-              {data.rows.map((row) => (
+              {rows.map((row) => (
                 <tr key={row.subject}>
                   <th scope="row">{row.subject}</th>
                   {row.scores.map((score, i) => {
-                    const band = bandFor(score);
+                    const label = score === null ? 'No exams' : `${score}%`;
                     return (
                       <td key={data.columns[i]}>
                         <span
-                          className="v2-heatmap__cell"
-                          style={{ '--cell-opacity': band.opacity }}
-                          title={`${row.subject} · ${data.columns[i]}: ${score}%`}
+                          className={`v2-heatmap__cell ${score === null ? 'is-empty' : ''}`}
+                          style={score === null ? undefined : { '--cell-opacity': bandFor(score).opacity }}
+                          title={`${row.subject} · ${data.columns[i]}: ${label}`}
                         >
                           <span className="v2-sr-only">
-                            {data.columns[i]}: {score}%
+                            {data.columns[i]}: {label}
                           </span>
                         </span>
                       </td>

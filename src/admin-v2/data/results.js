@@ -1,95 +1,85 @@
 /**
- * Admin v2 Results & Analytics data layer (mock for now).
- * Replace function bodies with Supabase queries later; the components stay the same.
+ * Admin v2 Results & Analytics data layer (Supabase).
+ *
+ * Reads (admin-only RPCs, migration 20261129001000_results_analytics.sql):
+ *  - admin_result_rows_v1(exam?, types)  one row per finished attempt
+ *  - admin_question_stats_v1(exam?)      one row per question (correct rate, average marks)
+ * Write:
+ *  - admin_release_results_v1(exam, released)  for "after release" exams
+ * Every widget is computed from those rows in ./mappers/results (unit-tested),
+ * and the widgets share the two requests through the cache.
+ *
+ * The "Upgrade Conversion at a Glance" card keeps its mock data (getConversion)
+ * on purpose: the user asked for it to stay as it is.
  */
+import { ALERT_TYPES } from '../utils/alerts';
+import { rpc } from './db';
+import { defineQuery, fetchCached, invalidate } from './useData';
+import {
+  attemptGrowth,
+  examsWithResults,
+  mapQuestionStat,
+  mapResultRow,
+  questionLevels,
+  recommendation,
+  resultStats,
+  subjectHeatmap,
+  subjectsNeedingAttention,
+} from './mappers/results';
+
+const ALERT_KEYS = Object.keys(ALERT_TYPES);
+const TAGS = ['results', 'attempts', 'exams'];
+
+/** Finished attempts, all exams (examId null) or one. */
+export const listResultRows = defineQuery(
+  async function listResultRows(examId = null) {
+    const rows = await rpc('admin_result_rows_v1', { p_exam_id: examId || null, p_types: ALERT_KEYS });
+    return (rows || []).map(mapResultRow);
+  },
+  { tags: TAGS },
+);
+
+/** Per-question stats, all exams (examId null) or one. */
+export const listQuestionStats = defineQuery(
+  async function listQuestionStats(examId = null) {
+    const rows = await rpc('admin_question_stats_v1', { p_exam_id: examId || null });
+    return (rows || []).map(mapQuestionStat);
+  },
+  { tags: TAGS, ttlMs: 60_000 },
+);
+
+const allRows = () => fetchCached(listResultRows, null);
+const allStats = () => fetchCached(listQuestionStats, null);
+
+export const getResultStats = defineQuery(async () => resultStats(await allRows()), { tags: TAGS });
+export const getSubjectHeatmap = defineQuery(async (period = 'monthly') => subjectHeatmap(await allRows(), period), { tags: TAGS });
+export const getSubjectsNeedingAttention = defineQuery(
+  async (rangeDays = 7) => subjectsNeedingAttention(await allRows(), rangeDays),
+  { tags: TAGS },
+);
+export const getQuestionLevels = defineQuery(async () => questionLevels(await allStats()), { tags: TAGS });
+export const getRecommendation = defineQuery(
+  async () => {
+    const [rows, stats] = await Promise.all([allRows(), allStats()]);
+    return recommendation(rows, stats);
+  },
+  { tags: TAGS },
+);
+export const getAttemptGrowth = defineQuery(async () => attemptGrowth(await allRows()), { tags: TAGS });
+export const getExamsWithResults = defineQuery(async () => examsWithResults(await allRows()), { tags: TAGS });
+
+/** Make an "after release" exam's results visible to students (or hide them again). */
+export async function releaseResults(examId, released) {
+  const result = await rpc('admin_release_results_v1', { p_exam_id: examId, p_released: released });
+  invalidate('results', 'exams');
+  return { released: Boolean(result?.released), releasedAt: result?.released_at || null };
+}
+
+/* ---- Mock, kept as it is (see header) ---- */
 
 const delay = (ms = 250) => new Promise((resolve) => setTimeout(resolve, ms));
-
-export async function getResultStats() {
-  await delay();
-  return {
-    averageScore: { pct: 78.5, changePct: 3.7 },
-    highestScore: { pct: 98, changePct: 1.5 },
-    examsAnalyzed: { value: 320, changePct: 1.5 },
-    averageTime: { hours: 2, minutes: 25, changePct: 1.5 },
-    topPerformer: { score: 97, outOf: 100, name: 'Lukas Shen' },
-  };
-}
-
-// Score band per cell (0: 0–40, 1: 40–60, 2: 60–80, 3: 80–100), from the reference.
-const HEAT_LEVELS = {
-  Physics: [0, 0, 0, 2, 3, 2, 0, 0, 2],
-  Mathematics: [0, 2, 2, 2, 3, 2, 2, 0, 0],
-  Biology: [0, 1, 2, 2, 3, 3, 2, 2, 0],
-  Geography: [0, 1, 2, 3, 3, 3, 2, 2, 0],
-  Chemistry: [0, 1, 2, 2, 3, 2, 2, 2, 0],
-  Bangla: [1, 1, 2, 2, 3, 2, 2, 2, 1],
-  English: [1, 1, 2, 3, 3, 3, 2, 1, 1],
-  Sports: [0, 1, 2, 3, 3, 2, 2, 1, 0],
-  Arts: [2, 1, 2, 2, 3, 2, 2, 1, 0],
-  ICT: [0, 2, 2, 2, 3, 2, 2, 1, 0],
-};
-const BAND_BASE = [28, 50, 68, 86];
-
-const PERIOD_LABELS = {
-  monthly: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep'],
-  weekly: ['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Week 5', 'Week 6', 'Week 7', 'Week 8', 'Week 9'],
-  yearly: ['2017', '2018', '2019', '2020', '2021', '2022', '2023', '2024', '2025'],
-};
-
-export async function getSubjectHeatmap(period = 'monthly') {
-  await delay();
-  return {
-    columns: PERIOD_LABELS[period] || PERIOD_LABELS.monthly,
-    rows: Object.entries(HEAT_LEVELS).map(([subject, levels]) => ({
-      subject,
-      scores: levels.map((lvl, i) => BAND_BASE[lvl] + ((i * 7 + subject.length) % 9)),
-    })),
-  };
-}
-
-export async function getAccelerationPlan(/* range = 'week' */) {
-  await delay();
-  return [
-    { id: 'a1', priority: 'Urgent', focus: 'Math', status: '40% Scored > 50', actions: ['Peer Mentoring Groups'], impact: '+25% Avg Gain' },
-    { id: 'a2', priority: 'High', focus: 'Physics', status: '72% preparation incomplete', actions: ['Cheat sheet', 'Key concept review'], impact: 'Reduce fail rate by 35%' },
-    { id: 'a3', priority: 'Medium', focus: 'Biology', status: '40% scored <50%', actions: ['Promote 3+ attempts'], impact: '+15% completion' },
-    { id: 'a4', priority: 'Low', focus: 'English', status: '75% correct answers', actions: ['Vocabulary sprint'], impact: '+7% mastery' },
-  ];
-}
-
-export async function getQuestionLevels() {
-  await delay();
-  return [
-    { key: 'easy', pct: 55, label: 'Easy to answer', correctPct: 75 },
-    { key: 'difficult', pct: 30, label: 'Difficult to answer', correctPct: 51 },
-    { key: 'hard', pct: 15, label: 'Hard to answer', correctPct: 25 },
-  ];
-}
 
 export async function getConversion() {
   await delay();
   return { totalSignUps: 3212, changePct: 4.7, enrolled: 521, premium: 79 };
-}
-
-export async function getRecommendation() {
-  await delay();
-  return {
-    subject: 'Chemistry',
-    crisis: { avgScore: 59, studentsBelow50Pct: 40 },
-    action: 'Add 2 Labs + 1 Workshop this week',
-  };
-}
-
-export async function getAttemptGrowth() {
-  await delay();
-  return {
-    // Smooth score curve sampled across the three attempts.
-    curve: [56, 58, 63, 70, 72, 69, 66, 74, 92],
-    attempts: [
-      { label: 'Attempt(1)', index: 0, growthPct: null },
-      { label: 'Attempt(2)', index: 4, growthPct: 27.7 },
-      { label: 'Attempt(3)', index: 8, growthPct: 18.2 },
-    ],
-  };
 }

@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { LuTrendingUp } from 'react-icons/lu';
+import { LuTrendingDown, LuTrendingUp } from 'react-icons/lu';
 import { getAttemptGrowth } from '../../data/results';
 import { useData } from '../../data/useData';
-import { Card, Skeleton } from '../../components/ui';
+import { Card, ErrorState, Skeleton } from '../../components/ui';
 import { useElementWidth } from '../../components/useElementWidth';
 
 const H = 210;
@@ -101,9 +101,13 @@ function Chart({ curve, attempts }) {
             })}
           </svg>
 
-          <div className="v2-growth__tip" style={{ transform: `translate(calc(${tipX}px - 50%), ${ay - 52}px)` }}>
-            {a.growthPct == null ? 'Baseline' : `+${a.growthPct}%`}
-            {a.growthPct != null && <LuTrendingUp aria-hidden="true" />}
+          <div
+            className="v2-growth__tip"
+            style={{ transform: `translate(calc(${tipX}px - 50%), ${ay - 52}px)` }}
+            title={`${curve[a.index]}% average · ${a.students} student${a.students === 1 ? '' : 's'}`}
+          >
+            {a.growthPct == null ? 'Baseline' : `${a.growthPct > 0 ? '+' : ''}${a.growthPct}%`}
+            {a.growthPct != null && (a.growthPct < 0 ? <LuTrendingDown aria-hidden="true" /> : <LuTrendingUp aria-hidden="true" />)}
           </div>
         </>
       )}
@@ -111,13 +115,20 @@ function Chart({ curve, attempts }) {
   );
 }
 
+/** Average score of each student's 1st, 2nd, 3rd... finished exam. */
 export default function AttemptGrowth() {
-  const { data } = useData(getAttemptGrowth);
+  const { data, loading, error, refetch } = useData(getAttemptGrowth);
+
+  let body;
+  if (error) body = <ErrorState error={error} onRetry={refetch} style={{ marginTop: 16 }} />;
+  else if (loading) body = <Skeleton height={H} style={{ marginTop: 16 }} />;
+  else if (!data) body = <p className="v2-results__empty">Growth shows once students have finished at least two exams.</p>;
+  else body = <Chart curve={data.curve} attempts={data.attempts} />;
 
   return (
     <Card className="v2-growth">
       <h2 className="v2-growth__title">Performance Growth Over Multiple Attempts</h2>
-      {data ? <Chart curve={data.curve} attempts={data.attempts} /> : <Skeleton height={H} style={{ marginTop: 16 }} />}
+      {body}
     </Card>
   );
 }
