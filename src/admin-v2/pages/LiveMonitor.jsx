@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { LuPause, LuPlay } from 'react-icons/lu';
 import './live-monitor/LiveMonitor.css';
@@ -8,13 +8,16 @@ import { Button, Card, ErrorState, SelectPill } from '../components/ui';
 import { useNow } from '../components/useNow';
 import { useData } from '../data/useData';
 import { listAlerts, listLiveExams, listSessions, toLiveAlert } from '../data/liveMonitor';
+import { getSettings } from '../data/settings';
+import { alertInfo } from '../utils/alerts';
+import { playAlertTone } from '../utils/sound';
 import { useExamActivity } from '../../context/ExamActivityProvider';
 import LiveStats from './live-monitor/LiveStats';
 import StudentWall from './live-monitor/StudentWall';
 import AlertsRail from './live-monitor/AlertsRail';
 import FocusPanel from './live-monitor/FocusPanel';
 import { useLiveKitViewer } from './live-monitor/useLiveKitViewer';
-import { connectionOf, isFinished, secondsLeft } from './live-monitor/helpers';
+import { connectionOf, isFinished, secondsLeft, withCooldown } from './live-monitor/helpers';
 import NotificationBell from '../components/notifications/NotificationBell';
 
 const SESSIONS_POLL_MS = 10_000;
@@ -67,6 +70,10 @@ function LiveMonitorPage({ requestedExamId }) {
   }, [activeExamId, refetchSessions]);
 
   const activity = useExamActivity();
+  // Settings → Alerts: cooldown groups repeats, sound plays for new serious alerts.
+  const alertSettings = useData(getSettings).data?.alerts;
+  const cooldown = alertSettings?.cooldown_seconds ?? 0;
+  const soundOn = Boolean(alertSettings?.sound);
   const video = useLiveKitViewer(activeExamId);
 
   const [search, setSearch] = useState('');
@@ -103,10 +110,25 @@ function LiveMonitorPage({ requestedExamId }) {
       seen.add(a.id);
       merged.push(a);
     }
-    return merged.sort((x, y) => new Date(y.created_at) - new Date(x.created_at));
+    return withCooldown(
+      merged.sort((x, y) => new Date(y.created_at) - new Date(x.created_at)),
+      cooldown,
+    );
     // isQueued reads pausedAt/releasedAt, listed below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveAlerts, alertsQ.data, pausedAt, releasedAt]);
+  }, [liveAlerts, alertsQ.data, pausedAt, releasedAt, cooldown]);
+
+  // One tone per batch of new serious alerts that arrived after this page opened.
+  const openedAt = useRef(Date.now());
+  const heard = useRef(new Set());
+  useEffect(() => {
+    if (!soundOn) return;
+    const fresh = liveAlerts.filter(
+      (a) => !heard.current.has(a.id) && new Date(a.created_at).getTime() >= openedAt.current && alertInfo(a.type).severity === 'danger',
+    );
+    fresh.forEach((a) => heard.current.add(a.id));
+    if (fresh.length) playAlertTone();
+  }, [liveAlerts, soundOn]);
 
   // A tile pulses when a new live alert arrives for it (the key changes).
   const pulses = useMemo(() => {

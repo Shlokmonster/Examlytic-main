@@ -1,28 +1,23 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { LuBell, LuBuilding2, LuClipboardList, LuImagePlus, LuTrash2, LuUserPlus, LuUsers } from 'react-icons/lu';
+import { LuBell, LuBuilding2, LuClipboardList, LuImagePlus, LuUsers } from 'react-icons/lu';
 import './settings/Settings.css';
-import { Button, Card, Skeleton } from '../components/ui';
+import { Button, Card, ErrorState, Skeleton } from '../components/ui';
 import Toggle from '../components/Toggle';
-import Avatar from '../components/Avatar';
-import Modal from '../components/Modal';
 import NotificationBell from '../components/notifications/NotificationBell';
 import { useToast } from '../components/toast/toastContext';
 import { useData } from '../data/useData';
-import { getSettings, saveSettings } from '../data/settings';
+import { getSettings, logoProblem, saveSettings } from '../data/settings';
+import TeamSection from './settings/TeamSection';
 
 const SECTIONS = [
   { value: 'general', label: 'General', icon: LuBuilding2, description: 'Your institution and how students reach you.' },
   { value: 'exams', label: 'Exam defaults', icon: LuClipboardList, description: 'Starting values for every new exam.' },
   { value: 'alerts', label: 'Alerts & notifications', icon: LuBell, description: 'What reaches your bell and how often.' },
-  { value: 'team', label: 'Team', icon: LuUsers, description: 'Who can manage exams and proctor.' },
+  { value: 'team', label: 'Team', icon: LuUsers, description: 'Who can manage exams, monitor and review.' },
 ];
 
 const TIMEZONES = ['Asia/Kolkata', 'Asia/Dhaka', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles', 'UTC'];
-const ROLES = [
-  { value: 'admin', label: 'Admin', hint: 'Everything except billing and ownership' },
-  { value: 'proctor', label: 'Proctor', hint: 'Live Monitor and reviews only' },
-];
 
 const NOTIFY_OPTIONS = [
   { key: 'ai_flags', label: 'AI cheating flags', description: 'No face, multiple faces, looking away, phones or books.' },
@@ -51,19 +46,36 @@ function SettingsForm({ initial }) {
   const [saved, setSaved] = useState(initial);
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
-  const [invite, setInvite] = useState(null); // { email, role }
+  // A new logo waits here (with a local preview) and is uploaded on Save.
+  const [logoFile, setLogoFile] = useState(null);
+  const [logoPreview, setLogoPreview] = useState(null);
   const fileRef = useRef(null);
 
-  const dirty = useMemo(() => JSON.stringify(saved) !== JSON.stringify(draft), [saved, draft]);
+  useEffect(() => () => logoPreview && URL.revokeObjectURL(logoPreview), [logoPreview]);
+
+  const dirty = useMemo(() => Boolean(logoFile) || JSON.stringify(saved) !== JSON.stringify(draft), [saved, draft, logoFile]);
   const set = (group, patch) => setDraft((d) => ({ ...d, [group]: { ...d[group], ...patch } }));
+
+  const pickLogo = (file) => {
+    setLogoFile(file);
+    setLogoPreview(file ? URL.createObjectURL(file) : null);
+  };
+
+  const discard = () => {
+    setDraft(saved);
+    pickLogo(null);
+  };
 
   const save = async () => {
     setSaving(true);
     try {
-      const result = await saveSettings(draft);
+      const result = await saveSettings(draft, logoFile);
       setSaved(result);
       setDraft(result);
+      pickLogo(null);
       toast({ message: 'Settings saved' });
+    } catch (err) {
+      toast({ message: `Couldn't save the settings. ${err?.message || 'Please try again.'}`, tone: 'danger' });
     } finally {
       setSaving(false);
     }
@@ -73,28 +85,22 @@ function SettingsForm({ initial }) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > 1024 * 1024) {
-      toast({ message: 'Logo must be under 1 MB', tone: 'danger' });
+    const problem = logoProblem(file);
+    if (problem) {
+      toast({ message: problem, tone: 'danger' });
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => set('general', { logo: reader.result });
-    reader.readAsDataURL(file);
+    pickLogo(file);
   };
 
-  const sendInvite = () => {
-    const email = invite.email.trim();
-    if (!/^\S+@\S+\.\S+$/.test(email)) return;
-    setDraft((d) => ({
-      ...d,
-      team: [...d.team, { id: `m${Date.now()}`, name: email.split('@')[0], email, role: invite.role, status: 'invited' }],
-    }));
-    setInvite(null);
-    toast({ message: `Invite ready for ${email}. Save to send it.`, tone: 'neutral' });
+  const removeLogo = () => {
+    pickLogo(null);
+    set('general', { logo: null });
   };
 
   const current = SECTIONS.find((s) => s.value === section);
-  const { general, examDefaults, alerts, team } = draft;
+  const { general, examDefaults, alerts } = draft;
+  const shownLogo = logoPreview || general.logo;
 
   return (
     <div className="v2-settings-page">
@@ -137,27 +143,40 @@ function SettingsForm({ initial }) {
 
           {section === 'general' && (
             <>
-              <Row label="Logo" hint="Shown on the student login and exam pages. PNG or SVG, under 1 MB.">
+              <Row label="Logo" hint="Shown on the student login and exam pages. PNG, JPG, SVG or WebP, under 1 MB.">
                 <div className="v2-logo-field">
                   <span className="v2-logo-field__preview">
-                    {general.logo ? <img src={general.logo} alt="Institution logo" /> : <LuImagePlus aria-hidden="true" />}
+                    {shownLogo ? <img src={shownLogo} alt="Institution logo" /> : <LuImagePlus aria-hidden="true" />}
                   </span>
                   <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
-                    {general.logo ? 'Replace' : 'Upload'}
+                    {shownLogo ? 'Replace' : 'Upload'}
                   </Button>
-                  {general.logo && (
-                    <Button variant="outline" size="sm" onClick={() => set('general', { logo: null })}>
+                  {shownLogo && (
+                    <Button variant="outline" size="sm" onClick={removeLogo}>
                       Remove
                     </Button>
                   )}
-                  <input ref={fileRef} type="file" accept="image/png,image/svg+xml,image/jpeg" hidden onChange={onLogo} />
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/png,image/svg+xml,image/jpeg,image/webp"
+                    hidden
+                    onChange={onLogo}
+                  />
                 </div>
               </Row>
-              <Row label="Institution name" hint="Appears on reports and answer sheets.">
-                <input className="v2-input" value={general.institution} onChange={(e) => set('general', { institution: e.target.value })} />
+              <Row label="Institution name" hint="Appears on reports, answer sheets and student pages.">
+                <input
+                  className="v2-input"
+                  value={general.institution}
+                  maxLength={120}
+                  placeholder="e.g. Sunrise Public School"
+                  onChange={(e) => set('general', { institution: e.target.value })}
+                />
               </Row>
-              <Row label="Timezone" hint="Exam schedules and reports use this timezone.">
+              <Row label="Timezone" hint="Dates in reports, answer sheets and CSV exports use this timezone.">
                 <select className="v2-input" value={general.timezone} onChange={(e) => set('general', { timezone: e.target.value })}>
+                  {!TIMEZONES.includes(general.timezone) && <option value={general.timezone}>{general.timezone}</option>}
                   {TIMEZONES.map((t) => (
                     <option key={t} value={t}>
                       {t.replace('_', ' ')}
@@ -165,11 +184,12 @@ function SettingsForm({ initial }) {
                   ))}
                 </select>
               </Row>
-              <Row label="Support email" hint="Default contact shown to students in new exams.">
+              <Row label="Support email" hint="Default contact shown to students in new exams and on the Help page.">
                 <input
                   className="v2-input"
                   type="email"
                   value={general.support_email}
+                  placeholder="exams@school.edu"
                   onChange={(e) => set('general', { support_email: e.target.value })}
                 />
               </Row>
@@ -244,45 +264,25 @@ function SettingsForm({ initial }) {
                   />
                 ))}
               </div>
-              <Row label="Alert cooldown" hint="Group repeated alerts for the same student and type within this time.">
+              <Row label="Alert cooldown" hint="In the Live Monitor, repeats of the same alert for the same student within this time are grouped.">
                 <div className="v2-range">
                   <input
                     type="range"
-                    min={10}
+                    min={0}
                     max={300}
                     step={10}
                     value={alerts.cooldown_seconds}
                     onChange={(e) => set('alerts', { cooldown_seconds: Number(e.target.value) })}
                     aria-label="Alert cooldown in seconds"
                   />
-                  <span className="v2-range__value">{alerts.cooldown_seconds}s</span>
-                </div>
-              </Row>
-              <Row label="Email digest" hint="A summary of flags and results in your inbox.">
-                <div className="v2-tabs" role="radiogroup" aria-label="Email digest">
-                  {[
-                    { value: 'off', label: 'Off' },
-                    { value: 'daily', label: 'Daily' },
-                    { value: 'weekly', label: 'Weekly' },
-                  ].map((m) => (
-                    <button
-                      key={m.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={alerts.digest === m.value}
-                      className={`v2-tab ${alerts.digest === m.value ? 'is-active' : ''}`}
-                      onClick={() => set('alerts', { digest: m.value })}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
+                  <span className="v2-range__value">{alerts.cooldown_seconds ? `${alerts.cooldown_seconds}s` : 'Off'}</span>
                 </div>
               </Row>
               <div className="v2-setting-toggles">
                 <Toggle
                   id="alert-sound"
                   label="Play a sound for new cheating flags"
-                  description="Only while Live Monitor is open."
+                  description="In the Live Monitor, for serious alerts like no face, multiple faces or a phone."
                   checked={alerts.sound}
                   onChange={(v) => set('alerts', { sound: v })}
                 />
@@ -290,126 +290,32 @@ function SettingsForm({ initial }) {
             </>
           )}
 
-          {section === 'team' && (
-            <>
-              <div className="v2-team__head">
-                <span className="v2-setting-row__hint">
-                  {team.length} {team.length === 1 ? 'member' : 'members'}
-                </span>
-                <Button size="sm" onClick={() => setInvite({ email: '', role: 'proctor' })}>
-                  <LuUserPlus aria-hidden="true" /> Invite member
-                </Button>
-              </div>
-              <ul className="v2-team">
-                {team.map((m) => (
-                  <li key={m.id} className="v2-team__row">
-                    <Avatar name={m.name} size={36} />
-                    <div className="v2-person__text">
-                      <span className="v2-person__name">
-                        {m.name} {m.status === 'invited' && <span className="v2-pill v2-pill--warning">Invited</span>}
-                      </span>
-                      <span className="v2-person__email">{m.email}</span>
-                    </div>
-                    {m.role === 'owner' ? (
-                      <span className="v2-pill v2-pill--neutral v2-team__owner">Owner</span>
-                    ) : (
-                      <>
-                        <select
-                          className="v2-input v2-team__role"
-                          value={m.role}
-                          aria-label={`Role for ${m.name}`}
-                          onChange={(e) => setDraft((d) => ({ ...d, team: d.team.map((x) => (x.id === m.id ? { ...x, role: e.target.value } : x)) }))}
-                        >
-                          {ROLES.map((r) => (
-                            <option key={r.value} value={r.value}>
-                              {r.label}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          className="v2-icon-btn v2-icon-btn--ghost v2-icon-btn--sm v2-team__remove"
-                          aria-label={`Remove ${m.name}`}
-                          onClick={() => setDraft((d) => ({ ...d, team: d.team.filter((x) => x.id !== m.id) }))}
-                        >
-                          <LuTrash2 />
-                        </button>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              <p className="v2-settings__note">Admins can create and edit exams. Proctors can only watch Live Monitor and review attempts.</p>
-            </>
-          )}
+          {section === 'team' && <TeamSection />}
         </Card>
       </div>
 
       <div className={`v2-savebar ${dirty ? 'is-visible' : ''}`} role="region" aria-label="Unsaved changes">
         <span>You have unsaved changes</span>
-        <Button variant="outline" size="sm" onClick={() => setDraft(saved)} disabled={saving} tabIndex={dirty ? 0 : -1}>
+        <Button variant="outline" size="sm" onClick={discard} disabled={saving} tabIndex={dirty ? 0 : -1}>
           Discard
         </Button>
         <Button size="sm" onClick={save} disabled={saving} tabIndex={dirty ? 0 : -1}>
           {saving ? 'Saving…' : 'Save changes'}
         </Button>
       </div>
-
-      <Modal
-        open={Boolean(invite)}
-        onClose={() => setInvite(null)}
-        width={460}
-        title="Invite a team member"
-        description="They'll get an email to join this workspace."
-        footer={
-          <>
-            <Button variant="outline" size="sm" onClick={() => setInvite(null)}>
-              Cancel
-            </Button>
-            <Button size="sm" onClick={sendInvite} disabled={!invite || !/^\S+@\S+\.\S+$/.test(invite.email.trim())}>
-              <LuUserPlus aria-hidden="true" /> Add invite
-            </Button>
-          </>
-        }
-      >
-        {invite && (
-          <>
-            <label className="v2-field">
-              <span className="v2-field__label">Email</span>
-              <input
-                className="v2-input"
-                type="email"
-                placeholder="name@school.edu"
-                value={invite.email}
-                onChange={(e) => setInvite({ ...invite, email: e.target.value })}
-              />
-            </label>
-            <div className="v2-field">
-              <span className="v2-field__label">Role</span>
-              <div className="v2-role-options">
-                {ROLES.map((r) => (
-                  <button
-                    key={r.value}
-                    type="button"
-                    className={`v2-role-option ${invite.role === r.value ? 'is-active' : ''}`}
-                    aria-pressed={invite.role === r.value}
-                    onClick={() => setInvite({ ...invite, role: r.value })}
-                  >
-                    <span className="v2-role-option__label">{r.label}</span>
-                    <span className="v2-role-option__hint">{r.hint}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </>
-        )}
-      </Modal>
     </div>
   );
 }
 
 export default function Settings() {
-  const { data, loading } = useData(getSettings);
+  const { data, loading, error, refetch } = useData(getSettings);
+  if (error && !data) {
+    return (
+      <div className="v2-settings-page">
+        <ErrorState error={error} onRetry={refetch} />
+      </div>
+    );
+  }
   if (loading || !data) {
     return (
       <div className="v2-settings-page">

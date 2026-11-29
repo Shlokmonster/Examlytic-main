@@ -115,28 +115,10 @@
 .admin-v2 .v2-team__row .v2-person__text { flex: 1; }
 .admin-v2 .v2-team__row .v2-person__name { display: inline-flex; align-items: center; gap: var(--space-2); }
 .admin-v2 .v2-team__row .v2-pill { height: 20px; font-size: 11px; }
-.admin-v2 .v2-team__role { width: 130px; flex: none; min-height: 34px; padding: 0 var(--space-2); font-size: var(--fs-body-3); }
 .admin-v2 .v2-team__remove:hover { color: var(--color-danger); background: var(--color-danger-10); }
-.admin-v2 .v2-team__owner { margin-right: 36px; }
+.admin-v2 .v2-team__owner { margin-right: 36px; } /* lines the badge up with rows that have a remove button */
 .admin-v2 .v2-settings-body .v2-settings__note { margin-top: var(--space-4); }
 
-/* Invite roles */
-.admin-v2 .v2-role-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
-.admin-v2 .v2-role-option {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-.admin-v2 .v2-role-option.is-active { border-color: var(--color-primary); background: var(--color-primary-10); }
-.admin-v2 .v2-role-option__label { font-size: var(--fs-body-2); font-weight: var(--fw-semibold); color: var(--color-black); }
-.admin-v2 .v2-role-option__hint { font-size: 11px; color: var(--text-secondary); line-height: 1.4; }
 
 /* ---- Sticky save bar ---- */
 .admin-v2 .v2-savebar {
@@ -182,6 +164,5 @@
 @media (prefers-reduced-motion: reduce) {
   .admin-v2 .v2-settings-page .v2-settings-body { animation: none; }
   .admin-v2 .v2-savebar,
-  .admin-v2 .v2-settings-nav__item,
-  .admin-v2 .v2-role-option { transition: none; }
+  .admin-v2 .v2-settings-nav__item { transition: none; }
 }

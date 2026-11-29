@@ -7,6 +7,7 @@
 import { pctChange, toPercents } from './exams.js';
 import { toScore } from './reviews.js';
 import { passResult } from './students.js';
+import { formatDateTime } from '../../utils/time.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -397,8 +398,8 @@ export const RESULT_CSV_COLUMNS = [
 
 const fmtMarks = (n) => String(Math.round(n * 100) / 100);
 
-/** Rows for downloadCsv(…, RESULT_CSV_COLUMNS, …). */
-export const resultCsvRows = (rows) =>
+/** Rows for downloadCsv(…, RESULT_CSV_COLUMNS, …); dates in `timeZone` (Settings → Timezone). */
+export const resultCsvRows = (rows, timeZone) =>
   rows.map((r) => ({
     user_name: r.user_name,
     email: r.email,
@@ -406,7 +407,7 @@ export const resultCsvRows = (rows) =>
     roll_no: r.roll_no,
     exam_title: r.exam_title,
     subject: r.subject,
-    date: r.submitted_at ? new Date(r.submitted_at).toISOString().slice(0, 16).replace('T', ' ') : '',
+    date: formatDateTime(r.submitted_at, timeZone),
     score: r.score ?? '',
     marks: r.marks_total !== null ? `${fmtMarks(r.marks_obtained ?? 0)}/${fmtMarks(r.marks_total)}` : '',
     result: RESULT_TEXT[r.result] || '',

@@ -58,7 +58,14 @@ export default function AlertsRail({ alerts, queued, paused, onShowQueued, onOpe
               <button type="button" className="v2-alert" onClick={() => onOpen(a.attempt_id)}>
                 <span className={`v2-alert__dot v2-alert__dot--${info.severity}`} aria-hidden="true" />
                 <span className="v2-alert__body">
-                  <span className="v2-alert__title">{info.label}</span>
+                  <span className="v2-alert__title">
+                    {info.label}
+                    {a.repeats > 0 && (
+                      <span className="v2-alert__repeats" title={`${a.repeats} more within the cooldown`}>
+                        ×{a.repeats + 1}
+                      </span>
+                    )}
+                  </span>
                   <span className="v2-alert__meta">{a.user_name}</span>
                 </span>
                 <time className="v2-alert__time" dateTime={a.created_at}>

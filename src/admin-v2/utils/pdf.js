@@ -6,6 +6,7 @@
 import { alertInfo } from './alerts';
 import { rosterLabel } from './roster';
 import { answerText, questionOutcome } from '../data/mappers/students';
+import { currentInstitution, currentTimezone } from '../data/settings';
 
 const TEAL = [23, 78, 79];
 const BLACK = [0, 0, 0];
@@ -25,7 +26,15 @@ const OUTCOME = {
   pending: { text: 'Pending', color: GRAY },
 };
 
-const fmtDate = (iso) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+// Dates use Settings → Timezone (an unknown zone falls back to the browser's).
+function fmtDate(iso) {
+  const opts = { day: 'numeric', month: 'short', year: 'numeric' };
+  try {
+    return new Date(iso).toLocaleDateString([], { ...opts, timeZone: currentTimezone() });
+  } catch {
+    return new Date(iso).toLocaleDateString([], opts);
+  }
+}
 const fmtClock = (s) => {
   const h = Math.floor(s / 3600);
   const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
@@ -53,7 +62,7 @@ function header(doc, title, subtitle) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
   doc.text(subtitle, 40, 62);
-  doc.text('Examlytic', w - 40, 42, { align: 'right' });
+  doc.text(currentInstitution() || 'Examlytic', w - 40, 42, { align: 'right' });
   doc.text(`Generated ${fmtDate(new Date().toISOString())}`, w - 40, 62, { align: 'right' });
   return 112;
 }

@@ -10,10 +10,14 @@ import { IconButton } from '../components/ui';
 import ToastProvider from '../components/toast/ToastProvider';
 import NotificationsProvider from '../components/notifications/NotificationsProvider';
 import CommandPaletteProvider from '../components/command/CommandPalette';
+import { useData } from '../data/useData';
+import { getSettings } from '../data/settings';
 
 export default function AdminLayout() {
   const [navOpen, setNavOpen] = useState(false);
   const close = () => setNavOpen(false);
+  // Load the workspace settings once: new exams, Help and exports read them synchronously.
+  useData(getSettings);
 
   return (
     <div className="admin-v2 v2-shell">

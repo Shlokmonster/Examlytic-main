@@ -9,6 +9,7 @@ import { useData } from '../../data/useData';
 import { getExamsWithResults, listQuestionStats, listResultRows, releaseResults } from '../../data/results';
 import { RESULT_CSV_COLUMNS, examSummary, hardestQuestions, resultCsvRows } from '../../data/mappers/results';
 import { downloadCsv } from '../../utils/csv';
+import { currentTimezone } from '../../data/settings';
 import { rosterLabel } from '../../utils/roster';
 import { ADMIN_V2_BASE } from '../../layout/navItems';
 import { RESULT_META } from '../student-profile/summary';
@@ -58,7 +59,7 @@ export default function ExamResultsDrawer({ open, examId, onClose, onSelectExam 
     }
   };
 
-  const exportCsv = () => downloadCsv(`${slug(exam.title)}-results.csv`, RESULT_CSV_COLUMNS, resultCsvRows(rows));
+  const exportCsv = () => downloadCsv(`${slug(exam.title)}-results.csv`, RESULT_CSV_COLUMNS, resultCsvRows(rows, currentTimezone()));
 
   let body;
   const loadError = examsQ.error || rowsQ.error || statsQ.error;

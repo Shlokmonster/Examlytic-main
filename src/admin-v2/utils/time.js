@@ -24,3 +24,20 @@ export function parseClock(text) {
   if (parts.slice(1).some((p) => p > 59)) return NaN;
   return parts.reduce((total, p) => total * 60 + p, 0);
 }
+
+/**
+ * "2026-11-29 14:05" in the given IANA timezone (Settings → Timezone), for
+ * exports. Falls back to the browser's timezone for an unknown zone.
+ */
+export function formatDateTime(iso, timeZone) {
+  if (!iso) return '';
+  const opts = { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+  let parts;
+  try {
+    parts = new Intl.DateTimeFormat('en-CA', { ...opts, timeZone }).formatToParts(new Date(iso));
+  } catch {
+    parts = new Intl.DateTimeFormat('en-CA', opts).formatToParts(new Date(iso));
+  }
+  const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}

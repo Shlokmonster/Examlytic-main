@@ -17,6 +17,7 @@ import NotificationBell from '../components/notifications/NotificationBell';
 import { getExamsWithResults, listResultRows } from '../data/results';
 import { RESULT_CSV_COLUMNS, resultCsvRows } from '../data/mappers/results';
 import { fetchCached } from '../data/useData';
+import { currentTimezone } from '../data/settings';
 import { downloadCsv } from '../utils/csv';
 
 /** The drawer follows ?exam=<id>, so Exams ⋮ → "View results" can link straight to it. */
@@ -58,7 +59,7 @@ export default function Results() {
         toast({ message: 'No finished exams to export yet.', tone: 'neutral' });
         return;
       }
-      downloadCsv('exam-results.csv', RESULT_CSV_COLUMNS, resultCsvRows(rows));
+      downloadCsv('exam-results.csv', RESULT_CSV_COLUMNS, resultCsvRows(rows, currentTimezone()));
     } catch (err) {
       toast({ message: `Couldn't export the results. ${err.message || ''}`.trim(), tone: 'danger' });
     }

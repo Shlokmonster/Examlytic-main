@@ -634,3 +634,4 @@
 .admin-v2 .v2-conn-badge--reconnecting .v2-conn-badge__dot { background: var(--color-warning); }
 .admin-v2 .v2-conn-badge--offline { color: var(--color-danger); }
 .admin-v2 .v2-conn-badge--offline .v2-conn-badge__dot { background: var(--color-danger); }
+.admin-v2 .v2-alert__repeats { margin-left: var(--space-1); font-size: 11px; font-weight: var(--fw-semibold); color: var(--text-secondary); }
