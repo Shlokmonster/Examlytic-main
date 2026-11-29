@@ -37,7 +37,8 @@ const SORTS = [
   { value: 'recent', label: 'Recently active', compare: (a, b) => new Date(b.last_active_at) - new Date(a.last_active_at) },
 ];
 
-const STATUS_LABEL = { live: 'Live in exam', active: 'Active', inactive: 'Inactive', pending: 'Not signed in yet' };
+const STATUS_LABEL = { live: 'Live in exam', active: 'Active', inactive: 'Inactive', pending: 'Not signed in' };
+const COLUMN_COUNT = 8;
 
 function relativeTime(iso) {
   const diff = Date.now() - new Date(iso).getTime();
@@ -160,7 +161,17 @@ export default function StudentsTable({ search = '' }) {
     body = <Skeleton height={420} />;
   } else {
     body = (
-      <table className="v2-dtable">
+      <table className="v2-dtable v2-students__table">
+        <colgroup>
+          <col className="v2-students__col-check" />
+          <col />
+          <col className="v2-students__col-class" />
+          <col className="v2-students__col-exams" />
+          <col className="v2-students__col-score" />
+          <col className="v2-students__col-integrity" />
+          <col className="v2-students__col-status" />
+          <col className="v2-students__col-actions" />
+        </colgroup>
         <thead>
           <tr>
             <th className="v2-dtable__check">
@@ -173,11 +184,9 @@ export default function StudentsTable({ search = '' }) {
             </th>
             <th>Student</th>
             <th>Class</th>
-            <th>Roll No.</th>
             <th className="is-num">Exams</th>
             <th>Avg Score</th>
             <th>Integrity</th>
-            <th>Last Active</th>
             <th>Status</th>
             <th className="v2-dtable__actions">
               <span className="v2-sr-only">Actions</span>
@@ -201,17 +210,31 @@ export default function StudentsTable({ search = '' }) {
                 <div className="v2-person">
                   <Avatar name={s.user_name} src={s.user_avatar} />
                   <div className="v2-person__text">
-                    <span className="v2-person__name">{s.user_name}</span>
-                    <span className="v2-person__email">{s.email}</span>
+                    <span className="v2-person__name" title={s.user_name}>
+                      {s.user_name}
+                    </span>
+                    <span className="v2-person__email" title={s.email}>
+                      {s.email}
+                    </span>
                   </div>
                 </div>
               </td>
-              <td>{s.class_name ? <span className="v2-badge">{s.class_name}</span> : <span className="v2-dtable__muted">—</span>}</td>
-              <td className="v2-dtable__muted">{s.roll_no || '—'}</td>
+              <td>
+                <div className="v2-students__stack">
+                  {s.class_name ? (
+                    <span className="v2-badge v2-students__class" title={s.class_name}>
+                      {s.class_name}
+                    </span>
+                  ) : (
+                    <span className="v2-dtable__muted">No class</span>
+                  )}
+                  <span className="v2-students__sub">{s.roll_no ? `Roll ${s.roll_no}` : 'No roll no.'}</span>
+                </div>
+              </td>
               <td className="is-num">{s.exams_taken}</td>
               <td>
                 {s.avg_score === null ? (
-                  <span className="v2-dtable__muted">No exams yet</span>
+                  <span className="v2-dtable__muted">—</span>
                 ) : (
                   <div className="v2-scorebar">
                     <span className="v2-scorebar__value">{s.avg_score}%</span>
@@ -228,12 +251,14 @@ export default function StudentsTable({ search = '' }) {
                   <span className="v2-dtable__muted">—</span>
                 )}
               </td>
-              <td className="v2-dtable__muted">{s.pending ? '—' : relativeTime(s.last_active_at)}</td>
               <td>
-                <span className={`v2-status v2-status--${s.status}`}>
-                  <span className="v2-status__dot" aria-hidden="true" />
-                  {STATUS_LABEL[s.status]}
-                </span>
+                <div className="v2-students__stack">
+                  <span className={`v2-status v2-status--${s.status}`}>
+                    <span className="v2-status__dot" aria-hidden="true" />
+                    {STATUS_LABEL[s.status]}
+                  </span>
+                  <span className="v2-students__sub">{s.pending ? 'Imported' : relativeTime(s.last_active_at)}</span>
+                </div>
               </td>
               <td className="v2-dtable__actions">
                 <RowMenu label={`Actions for ${s.user_name}`} items={menuItemsFor(s)} />
@@ -242,7 +267,7 @@ export default function StudentsTable({ search = '' }) {
           ))}
           {pageRows.length === 0 && (
             <tr className="v2-dtable__empty-row">
-              <td colSpan={10} className="v2-dtable__empty">
+              <td colSpan={COLUMN_COUNT} className="v2-dtable__empty">
                 {students.length ? 'No students match your search or filters.' : 'No students yet. Import a CSV or share an exam code to add students.'}
               </td>
             </tr>
@@ -256,10 +281,25 @@ export default function StudentsTable({ search = '' }) {
     <Card className="v2-students">
       <div className="v2-card-head">
         <h2 className="h2">All Students</h2>
-        <div className="v2-students__filters">
-          <SelectPill label="Filter by class" value={classFilter} options={classOptions} onChange={resetPage(setClassFilter)} />
-          <SelectPill label="Sort students" value={sort} options={SORTS} onChange={resetPage(setSort)} />
-        </div>
+        {selected.size > 0 ? (
+          <div className="v2-bulkbar is-visible v2-students__bulk" aria-live="polite">
+            <span className="v2-bulkbar__count">{selected.size} selected</span>
+            <Button variant="outline" size="sm" onClick={() => openDialog('roster', selectedStudents)}>
+              <LuTags aria-hidden="true" /> Set class
+            </Button>
+            <Button variant="outline" size="sm" onClick={exportSelected}>
+              <LuDownload aria-hidden="true" /> Export
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setSelected(new Set())}>
+              <LuX aria-hidden="true" /> Clear
+            </Button>
+          </div>
+        ) : (
+          <div className="v2-students__filters">
+            <SelectPill label="Filter by class" value={classFilter} options={classOptions} onChange={resetPage(setClassFilter)} />
+            <SelectPill label="Sort students" value={sort} options={SORTS} onChange={resetPage(setSort)} />
+          </div>
+        )}
       </div>
 
       <div className="v2-students__toolbar">
@@ -277,24 +317,6 @@ export default function StudentsTable({ search = '' }) {
               <span className="v2-tab__count">{baseFiltered.filter(t.test).length}</span>
             </button>
           ))}
-        </div>
-
-        <div className={`v2-bulkbar ${selected.size > 0 ? 'is-visible' : ''}`} aria-live="polite">
-          <span className="v2-bulkbar__count">{selected.size} selected</span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => openDialog('roster', selectedStudents)}
-            tabIndex={selected.size ? 0 : -1}
-          >
-            <LuTags aria-hidden="true" /> Set class
-          </Button>
-          <Button variant="outline" size="sm" onClick={exportSelected} tabIndex={selected.size ? 0 : -1}>
-            <LuDownload aria-hidden="true" /> Export
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => setSelected(new Set())} tabIndex={selected.size ? 0 : -1}>
-            <LuX aria-hidden="true" /> Clear
-          </Button>
         </div>
       </div>
 
