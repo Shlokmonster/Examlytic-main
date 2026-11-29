@@ -4,7 +4,9 @@
  * Stored format (exams.questions, old CreateExam, JSON import, Groq output):
  *   { id?, question, type: 'mcq' | 'answerable', optionA..optionD, correct_answer, marks? }
  * Builder format (v2 editor):
- *   { id, type: 'mcq' | 'written', text, options: [4], correct: 0-3, expected: '', marks }
+ *   { id, type: 'mcq' | 'written', text, options: [4], correct: 0-3, expected: '', marks, source_id? }
+ * source_id / source_question_id: the Question Bank question an exam copy came
+ * from (powers "Used in N exams"); absent for questions written in the exam.
  *
  * Fix vs the old app: every question gets a stable `id` (the old answer-sheet
  * PDF looked answers up by id, but created questions had none).
@@ -19,9 +21,18 @@ export function newQuestion(type = 'mcq') {
   return { id: newId(), type, text: '', options: ['', '', '', ''], correct: 0, expected: '', marks: type === 'mcq' ? 1 : 5 };
 }
 
-/** Copy of a question for use in an exam: only editor fields, with a fresh id. */
+/** Copy of a bank question for an exam: editor fields, a fresh id, and the bank id it came from. */
 export function copyForExam(q) {
-  return { id: newId(), type: q.type, text: q.text, options: [...q.options], correct: q.correct, expected: q.expected, marks: q.marks };
+  return {
+    id: newId(),
+    type: q.type,
+    text: q.text,
+    options: [...q.options],
+    correct: q.correct,
+    expected: q.expected,
+    marks: q.marks,
+    source_id: q.id,
+  };
 }
 
 export function fromStored(q) {
@@ -34,12 +45,15 @@ export function fromStored(q) {
     correct: isMcq ? Math.max(0, LETTERS.indexOf(q.correct_answer)) : 0,
     expected: isMcq ? '' : q.correct_answer || '',
     marks: Number(q.marks) || (isMcq ? 1 : 5),
+    ...(q.source_question_id ? { source_id: q.source_question_id } : {}),
   };
 }
 
 export function toStored(q) {
+  const source = q.source_id ? { source_question_id: q.source_id } : {};
   if (q.type === 'mcq') {
     return {
+      ...source,
       id: q.id,
       question: q.text.trim(),
       type: 'mcq',
@@ -51,7 +65,7 @@ export function toStored(q) {
       marks: q.marks,
     };
   }
-  return { id: q.id, question: q.text.trim(), type: 'answerable', correct_answer: q.expected.trim(), marks: q.marks };
+  return { ...source, id: q.id, question: q.text.trim(), type: 'answerable', correct_answer: q.expected.trim(), marks: q.marks };
 }
 
 /** Problems that block publishing. Empty array = complete. */

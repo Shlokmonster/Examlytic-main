@@ -208,3 +208,10 @@
   .admin-v2 .v2-bank__row,
   .admin-v2 .v2-picker__item { transition: none; }
 }
+
+/* First-run state: an empty bank */
+.admin-v2 .v2-bank__empty--first { gap: var(--space-2); max-width: 460px; margin: var(--space-8) auto; text-align: center; }
+.admin-v2 .v2-bank__empty-title { margin: 0; font-size: var(--fs-body-1); font-weight: var(--fw-semibold); color: var(--color-black); }
+.admin-v2 .v2-bank__empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-top: var(--space-3); }
+.admin-v2 .v2-bank__empty-actions svg { width: 14px; height: 14px; }
+.admin-v2 .v2-bank-editor__dup { margin-top: var(--space-3); }
