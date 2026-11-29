@@ -1,6 +1,6 @@
 import { getQuestionPattern, getSubjectInterest } from '../../data/exams';
 import { useData } from '../../data/useData';
-import { Card, Skeleton } from '../../components/ui';
+import { Card, ErrorState, Skeleton } from '../../components/ui';
 
 // Segment colors in palette order: primary, warning, gray-400, gray-100.
 const SEGMENT_COLORS = ['var(--color-primary)', 'var(--color-warning)', 'var(--color-gray-400)', 'var(--color-gray-100)'];
@@ -87,7 +87,11 @@ export default function SubjectInsights() {
   return (
     <Card className="v2-interest">
       <h2 className="v2-side-title">Most Interested Subjects</h2>
-      {interest.data ? (
+      {interest.error ? (
+        <ErrorState error={interest.error} onRetry={interest.refetch} compact style={{ marginTop: 16 }} />
+      ) : interest.data && interest.data.subjects.length === 0 ? (
+        <p className="v2-manage__empty">No finished attempts yet.</p>
+      ) : interest.data ? (
         <>
           <InterestGauge subjects={interest.data.subjects} total={interest.data.totalEnroll} />
           <ul className="v2-interest__legend">
@@ -107,7 +111,13 @@ export default function SubjectInsights() {
       <hr className="v2-divider" />
 
       <h2 className="v2-side-title">Comfortable Question Pattern</h2>
-      {pattern.data ? <QuestionPattern pattern={pattern.data} /> : <Skeleton height={100} style={{ marginTop: 16 }} />}
+      {pattern.error ? (
+        <ErrorState error={pattern.error} onRetry={pattern.refetch} compact style={{ marginTop: 16 }} />
+      ) : pattern.data ? (
+        <QuestionPattern pattern={pattern.data} />
+      ) : (
+        <Skeleton height={100} style={{ marginTop: 16 }} />
+      )}
     </Card>
   );
 }

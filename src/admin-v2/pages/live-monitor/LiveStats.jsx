@@ -2,7 +2,7 @@ import { LuClock, LuShieldAlert, LuTv, LuWifiOff } from 'react-icons/lu';
 import { Card } from '../../components/ui';
 import StatCard, { StatCardSkeleton } from '../../components/StatCard';
 import { formatDuration } from '../../components/useNow';
-import { connectionOf } from './helpers';
+import { connectionOf, isFinished, secondsLeft } from './helpers';
 
 export default function LiveStats({ exam, sessions, now }) {
   if (!exam || !sessions) {
@@ -17,12 +17,13 @@ export default function LiveStats({ exam, sessions, now }) {
 
   const live = sessions.filter((s) => connectionOf(s) === 'live').length;
   const reconnecting = sessions.filter((s) => connectionOf(s) === 'reconnecting').length;
-  const flagged = sessions.filter((s) => s.flags_count > 0 && s.status !== 'completed').length;
+  const flagged = sessions.filter((s) => s.flags_count > 0 && !isFinished(s)).length;
 
-  const start = new Date(exam.started_at).getTime();
+  // Students start at different times: show the time until the last active one finishes.
   const total = exam.duration_minutes * 60;
-  const left = Math.max(0, total - (now - start) / 1000);
-  const progress = 1 - left / total;
+  const active = sessions.filter((s) => !isFinished(s));
+  const left = active.length ? Math.max(...active.map((s) => secondsLeft(s, exam, now))) : 0;
+  const progress = total ? 1 - left / total : 1;
 
   return (
     <div className="v2-stats v2-stats--4">

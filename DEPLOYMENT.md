@@ -101,7 +101,7 @@ WHERE proname IN ('record_student_heartbeat', 'get_student_exam_questions_v1', '
 ```
 
 ### Step 2: Apply the Hardening Migration
-1. Open the migration file: [`supabase/migrations/20261123_exam_security_reliability_hardening.sql`](file:///Users/shlokkadam/Developer/Examlytic-main/supabase/migrations/20261123_exam_security_reliability_hardening.sql).
+1. Open the migration file: [`supabase/migrations/20261123000100_exam_security_reliability_hardening.sql`](file:///Users/shlokkadam/Developer/Examlytic-main/supabase/migrations/20261123000100_exam_security_reliability_hardening.sql).
 2. Copy its entire content.
 3. In the Supabase Dashboard, open **SQL Editor** > **New query**.
 4. Paste the SQL script and click **Run**.

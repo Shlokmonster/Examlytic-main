@@ -5,8 +5,10 @@ import { CommandContext, isMac } from './commandContext';
 import { ADMIN_V2_BASE, NAV_SECTIONS } from '../../layout/navItems';
 import { listExams } from '../../data/exams';
 import { listStudents } from '../../data/students';
+import { fetchCached } from '../../data/useData';
 import { downloadCsv, STUDENT_CSV_COLUMNS } from '../../utils/csv';
 import { STATUS_META, examStatus } from '../../utils/examStatus';
+import { rosterLabel } from '../../utils/roster';
 import Avatar from '../Avatar';
 
 const LIMIT = { Pages: 6, Actions: 5, Exams: 6, Students: 6 };
@@ -31,7 +33,10 @@ function Palette({ open, onClose }) {
     if (!open) return;
     inputRef.current?.focus();
     let alive = true;
-    Promise.all([listExams(), listStudents()]).then(([exams, students]) => alive && setData({ exams, students }));
+    // Each list is optional: a failed load just leaves that group empty.
+    Promise.all([fetchCached(listExams).catch(() => []), fetchCached(listStudents).catch(() => [])]).then(
+      ([exams, students]) => alive && setData({ exams, students }),
+    );
     return () => {
       alive = false;
     };
@@ -83,10 +88,11 @@ function Palette({ open, onClose }) {
       avatar: s,
       icon: LuUserRound,
       label: s.user_name,
-      sub: `${s.class_name} · Roll ${s.roll_no}`,
+      sub: rosterLabel(s, s.email),
       hint: 'Student',
       search: `${s.user_name} ${s.email} ${s.roll_no} ${s.class_name}`,
-      run: () => go(`${ADMIN_V2_BASE}/students/${s.id}`),
+      // Students who haven't signed in yet have no profile: open the Students list.
+      run: () => go(s.pending ? `${ADMIN_V2_BASE}/students` : `${ADMIN_V2_BASE}/students/${s.id}`),
     }));
 
     const filter = (title, list) => {

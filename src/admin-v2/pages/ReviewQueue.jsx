@@ -6,10 +6,10 @@ import './review-queue/ReviewQueue.css';
 import PageHeader from '../components/PageHeader';
 import NotificationBell from '../components/notifications/NotificationBell';
 import Avatar from '../components/Avatar';
-import { Card, Skeleton } from '../components/ui';
+import { Card, ErrorState, Skeleton } from '../components/ui';
 import { useToast } from '../components/toast/toastContext';
 import { PRIORITY, sortCases, useReviewCases } from '../data/reviews';
-import { getReview, setReview } from '../data/reviewStore';
+import { getReview, setReview, subscribeReviewErrors } from '../data/reviewStore';
 import { relativeTime } from '../utils/time';
 import { REVIEW_LABEL, REVIEW_OPTIONS } from './student-profile/summary';
 import CaseDetail from './review-queue/CaseDetail';
@@ -29,8 +29,17 @@ const isTypingTarget = (el) =>
   el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.closest('.v2-player'));
 
 export default function ReviewQueue() {
-  const { cases, loading } = useReviewCases();
+  const { cases, loading, error, refetch } = useReviewCases();
   const toast = useToast();
+
+  // A verdict that couldn't be saved is rolled back by the store; tell the reviewer.
+  useEffect(
+    () =>
+      subscribeReviewErrors((err) =>
+        toast({ message: `Couldn't save that decision. ${err?.message || 'Please try again.'}`, tone: 'danger' }),
+      ),
+    [toast],
+  );
   const [tab, setTab] = useState('pending');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState(null);
@@ -160,6 +169,9 @@ export default function ReviewQueue() {
           </p>
         </div>
 
+        {error && !cases.length ? (
+          <ErrorState error={error} onRetry={refetch} style={{ margin: 16 }} />
+        ) : (
         <div className="v2-reviews__split">
           <ul className="v2-reviews__list" aria-label="Cases">
             {loading &&
@@ -191,7 +203,7 @@ export default function ReviewQueue() {
                         <span className="v2-case-item__exam">{c.attempt.exam_title}</span>
                         <span className="v2-case-item__row">
                           <span className="v2-case-item__flags">
-                            {c.attempt.events.length} flags · {c.student.class_name}
+                            {c.attempt.events.length} flags{c.student.class_name ? ` · ${c.student.class_name}` : ''}
                           </span>
                           {c.review ? (
                             <span className={`v2-pill v2-pill--${REVIEW_OPTIONS.find((o) => o.value === c.review.status).tone}`}>
@@ -229,6 +241,7 @@ export default function ReviewQueue() {
             )}
           </div>
         </div>
+        )}
       </Card>
     </div>
   );

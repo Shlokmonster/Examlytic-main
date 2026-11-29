@@ -1,4 +1,5 @@
 import supabase from '../SupabaseClient';
+import { gradeAnswers, isMissingFunctionError } from './grading';
 
 /**
  * EXAMLYTIC AUTHORITATIVE LIFECYCLE & STREAMING CONSTANTS
@@ -245,39 +246,33 @@ export const autoSaveAnswers = async (attemptId, answers) => {
  * Server-Authoritative Exam Submission
  * Uses atomic submit RPC to grade server-side and finalize attempt.
  */
-export const submitExamAttempt = async (attemptId, answers, fallbackQuestions = []) => {
+export const submitExamAttempt = async (attemptId, answers, rawQuestions = []) => {
   if (!attemptId) throw new Error('Attempt ID is required for submission.');
 
-  // 1. Try atomic server-side RPC (grades questions and finalizes state atomically)
-  try {
-    const { data: rpcData, error: rpcError } = await supabase
-      .rpc('submit_student_exam_attempt_v1', {
-        p_attempt_id: attemptId,
-        p_answers: answers || {},
-      });
-
+  // 1. Atomic server-side RPC (grades from the real answer keys and finalizes the attempt).
+  //    v2 grades by marks and stores the result; v1 is the older equal-weight
+  //    version. Only fall back when a function is not deployed. Any other error
+  //    (network, permission, expired) is thrown so the caller can retry instead
+  //    of storing a wrong score.
+  for (const fn of ['submit_student_exam_attempt_v2', 'submit_student_exam_attempt_v1']) {
+    const { data: rpcData, error: rpcError } = await supabase.rpc(fn, {
+      p_attempt_id: attemptId,
+      p_answers: answers || {},
+    });
     if (!rpcError && rpcData) {
+      if (rpcData.score === undefined && rpcData.score_pct !== undefined) rpcData.score = rpcData.score_pct;
+      if (rpcData.grading_status === 'pending') requestWrittenGrading(attemptId);
       return rpcData;
     }
-    if (rpcError) {
-      console.warn('[examService] Server submit RPC returned error:', rpcError);
+    if (rpcError && !isMissingFunctionError(rpcError)) {
+      console.warn(`[examService] ${fn} failed:`, rpcError);
+      throw rpcError;
     }
-  } catch (err) {
-    console.warn('[examService] Server submit RPC fallback:', err);
   }
 
-  // 2. Fallback: calculate score client-side if RPC not yet deployed
-  let correctCount = 0;
-  fallbackQuestions.forEach(q => {
-    const correct = q.correct_answer || q.correctAnswer;
-    if (correct && correct === answers[q.id]) {
-      correctCount++;
-    }
-  });
-
-  const calculatedScore = fallbackQuestions.length > 0
-    ? Math.round((correctCount / fallbackQuestions.length) * 100)
-    : 0;
+  // 2. Fallback (RPC not deployed): grade client-side from the RAW questions.
+  //    Without answer keys the score is stored as null, never a fake 0.
+  const { score: calculatedScore, totalQuestions } = gradeAnswers(rawQuestions, answers || {});
 
   const nowIso = new Date().toISOString();
   const updatePayload = {
@@ -301,11 +296,50 @@ export const submitExamAttempt = async (attemptId, answers, fallbackQuestions = 
   return {
     success: true,
     score: calculatedScore,
-    total_questions: fallbackQuestions.length,
+    total_questions: totalQuestions,
     status: EXAM_STATUS.COMPLETED,
     submitted_at: nowIso,
     attempt: updatedAttempt,
   };
+};
+
+/**
+ * Ask the server to AI-grade the written answers of a submitted attempt.
+ * Fire-and-forget: the result page polls get_my_exam_result_v1 until it's done,
+ * and admins can re-run grading later if this call never happens.
+ */
+export const requestWrittenGrading = async (attemptId) => {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token || !attemptId) return null;
+    const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/grade-written`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({ attempt_id: attemptId }),
+      keepalive: true,
+    });
+    return await res.json().catch(() => null);
+  } catch (err) {
+    console.warn('[examService] Written-answer grading request failed (admins can re-run it):', err);
+    return null;
+  }
+};
+
+/**
+ * Fetch the student's own result for an exam (respects the exam's result
+ * visibility). Returns null if the function isn't deployed or nothing was submitted.
+ */
+export const fetchMyExamResult = async (examId) => {
+  const { data, error } = await supabase.rpc('get_my_exam_result_v1', { p_exam_id: examId });
+  if (error) {
+    if (!isMissingFunctionError(error)) console.warn('[examService] get_my_exam_result_v1 failed:', error);
+    return null;
+  }
+  return data;
 };
 
 /**

@@ -6,6 +6,7 @@ import supabase from "../SupabaseClient";
 import { FaDownload, FaUser, FaBook, FaCheck, FaThLarge, FaArrowLeft } from 'react-icons/fa';
 import "../ExamDone.css";
 import Loader from "../Components/common/Loader";
+import ExamResultCard from "../Components/ExamResultCard";
 
 // Helper to normalize questions from any DB/state shape
 const normalizeQuestions = (rawQuestions = []) => {
@@ -707,9 +708,21 @@ function ExamDone() {
 
           {/* Heading */}
           <h1 className="exam-done-title">Exam Completed</h1>
+          {location.state?.endedByProctor && (
+            <p style={{ margin: '8px auto 0', maxWidth: 560, padding: '10px 14px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: 14 }}>
+              {location.state.endedByProctor} Your saved answers were submitted.
+            </p>
+          )}
+          {location.state?.alreadySubmitted && (
+            <p style={{ margin: '8px auto 0', maxWidth: 560, padding: '10px 14px', borderRadius: 10, background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: 14 }}>
+              You have already submitted this exam. Each student gets one attempt, so it can't be started again.
+            </p>
+          )}
           <p className="exam-done-subtitle">
             Your assessment has been successfully captured and encrypted. Your session integrity was verified by our proctoring engine.
           </p>
+
+          <ExamResultCard examId={examId} />
 
           {/* Side-by-side Information Cards */}
           <div className="info-cards-grid">

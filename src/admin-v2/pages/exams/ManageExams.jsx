@@ -26,10 +26,11 @@ import {
   LuTrash2,
   LuTv,
   LuUserPlus,
+  LuUsers,
 } from 'react-icons/lu';
 import { deleteExam, duplicateExam, listExams, setExamLocked } from '../../data/exams';
 import { useData } from '../../data/useData';
-import { Button, Card, IconButton, SelectPill, Skeleton } from '../../components/ui';
+import { Button, Card, ErrorState, IconButton, SelectPill, Skeleton } from '../../components/ui';
 import Modal from '../../components/Modal';
 import RowMenu from '../../components/RowMenu';
 import { useElementWidth } from '../../components/useElementWidth';
@@ -37,6 +38,8 @@ import { useToast } from '../../components/toast/toastContext';
 import { ADMIN_V2_BASE } from '../../layout/navItems';
 import { STATUS_META, examStatus, formatWhen } from '../../utils/examStatus';
 import ExamsTable from './ExamsTable';
+import InviteStudentsModal from '../../components/InviteStudentsModal';
+import ExamAccessModal from './ExamAccessModal';
 
 const TYPES = [
   { value: 'mcq', label: 'MCQ', icon: LuFileText },
@@ -124,18 +127,24 @@ function ExamCard({ exam, highlighted, onOpen, menuItems }) {
 export default function ManageExams({ search = '' }) {
   const navigate = useNavigate();
   const toast = useToast();
-  const { data, loading } = useData(listExams);
-  const [local, setLocal] = useState(null); // local edits on top of loaded data
+  const { data, loading, error, refetch } = useData(listExams);
+  // Optimistic edits on top of the loaded list. Tied to the list they were made
+  // on, so a fresh load from the server replaces them automatically.
+  const [overlay, setOverlay] = useState({ base: null, list: null });
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [view, setView] = useState('cards');
   const [type, setType] = useState('mcq');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sort, setSort] = useState('date-asc');
   const [index, setIndex] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(null);
+  // The exam stays set while the dialog fades out.
+  const [accessFor, setAccessFor] = useState({ open: false, exam: null });
   const [viewportRef, viewportW] = useElementWidth();
 
-  const all = useMemo(() => local ?? data ?? [], [local, data]);
-  const update = (fn) => setLocal((prev) => fn(prev ?? data ?? []));
+  const all = useMemo(() => (overlay.base === data && overlay.list ? overlay.list : data ?? []), [overlay, data]);
+  const update = (fn) => setOverlay({ base: data, list: fn(all) });
+  const restore = (list) => setOverlay({ base: data, list });
 
   const exams = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -175,30 +184,48 @@ export default function ManageExams({ search = '' }) {
   };
 
   const toggleLock = async (e, locked) => {
+    const before = all;
     update((list) => list.map((x) => (x.id === e.id ? { ...x, is_active: !locked } : x)));
-    await setExamLocked(e.id, locked);
-    toast({
-      message: locked ? `${e.title} locked. Students can't enter.` : `${e.title} unlocked.`,
-      tone: locked ? 'neutral' : 'success',
-    });
+    try {
+      await setExamLocked(e.id, locked);
+      toast({
+        message: locked ? `${e.title} locked. Students can't enter.` : `${e.title} unlocked.`,
+        tone: locked ? 'neutral' : 'success',
+      });
+    } catch (err) {
+      restore(before);
+      toast({ message: `Couldn't ${locked ? 'lock' : 'unlock'} ${e.title}. ${err.message}`, tone: 'danger' });
+    }
   };
 
   const duplicate = async (e) => {
-    const copy = await duplicateExam(e.id);
-    if (!copy) return;
-    update((list) => {
-      const i = list.findIndex((x) => x.id === e.id);
-      return [...list.slice(0, i + 1), copy, ...list.slice(i + 1)];
-    });
-    toast({ message: `Created “${copy.title}” as a draft`, action: { label: 'Open', onClick: () => openEditor(copy) } });
+    try {
+      const copy = await duplicateExam(e.id);
+      update((list) => {
+        const i = list.findIndex((x) => x.id === e.id);
+        return [...list.slice(0, i + 1), copy, ...list.slice(i + 1)];
+      });
+      toast({ message: `Created “${copy.title}” as a draft`, action: { label: 'Open', onClick: () => openEditor(copy) } });
+    } catch (err) {
+      toast({ message: `Couldn't duplicate ${e.title}. ${err.message}`, tone: 'danger' });
+    }
   };
 
   const doDelete = async () => {
     const e = confirmDelete;
+    const before = all;
     setConfirmDelete(null);
     update((list) => list.filter((x) => x.id !== e.id));
-    await deleteExam(e.id);
-    toast({ message: `${e.title} deleted`, tone: 'neutral' });
+    try {
+      const result = await deleteExam(e.id);
+      toast({
+        message: result === 'archived' ? `${e.title} archived. Its results are kept.` : `${e.title} deleted.`,
+        tone: 'neutral',
+      });
+    } catch (err) {
+      restore(before);
+      toast({ message: `Couldn't delete ${e.title}. ${err.message}`, tone: 'danger' });
+    }
   };
 
   const menuItemsFor = (e) => {
@@ -209,6 +236,7 @@ export default function ManageExams({ search = '' }) {
         ? [{ label: 'Monitor live', icon: LuTv, onSelect: () => navigate(`${ADMIN_V2_BASE}/live-monitor?exam=${e.id}`) }]
         : []),
       ...(e.code ? [{ label: 'Copy join code', icon: LuCopy, onSelect: () => copyCode(e) }] : []),
+      { label: 'Who can join', icon: LuUsers, onSelect: () => setAccessFor({ open: true, exam: e }) },
       { label: 'Duplicate', icon: LuCopyPlus, onSelect: () => duplicate(e) },
       e.is_active
         ? { label: 'Lock exam', icon: LuLock, onSelect: () => toggleLock(e, true) }
@@ -226,7 +254,7 @@ export default function ManageExams({ search = '' }) {
           </span>
           <h2 className="h2">Manage All Exams in One Place</h2>
         </div>
-        <Button>
+        <Button onClick={() => setInviteOpen(true)}>
           Invite Students <LuUserPlus aria-hidden="true" />
         </Button>
       </div>
@@ -314,7 +342,9 @@ export default function ManageExams({ search = '' }) {
         </div>
       </div>
 
-      {view === 'list' ? (
+      {error && !data ? (
+        <ErrorState error={error} onRetry={refetch} style={{ margin: '16px 24px 24px 0' }} />
+      ) : view === 'list' ? (
         loading ? (
           <Skeleton height={320} style={{ marginTop: 16, marginRight: 24 }} />
         ) : exams.length === 0 ? (
@@ -353,7 +383,11 @@ export default function ManageExams({ search = '' }) {
         onClose={() => setConfirmDelete(null)}
         width={440}
         title={`Delete ${confirmDelete?.title ?? 'exam'}?`}
-        description="This removes the exam and its questions. Past attempts and recordings stay in student reports."
+        description={
+          confirmDelete?.attempt_count > 0
+            ? `${confirmDelete.attempt_count} ${confirmDelete.attempt_count === 1 ? 'student has' : 'students have'} attempted this exam, so it will be archived: it leaves this list and students can't join, but their results, recordings and flags are kept.`
+            : 'Nobody has attempted this exam yet, so it will be removed permanently.'
+        }
         footer={
           <>
             <Button variant="outline" size="sm" onClick={() => setConfirmDelete(null)}>
@@ -369,6 +403,9 @@ export default function ManageExams({ search = '' }) {
           <p className="v2-field__error">{confirmDelete.live_count} students are taking this exam right now.</p>
         )}
       </Modal>
+
+      <InviteStudentsModal open={inviteOpen} onClose={() => setInviteOpen(false)} exams={all} />
+      <ExamAccessModal open={accessFor.open} onClose={() => setAccessFor((a) => ({ ...a, open: false }))} exam={accessFor.exam} />
     </Card>
   );
 }

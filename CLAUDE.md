@@ -20,7 +20,7 @@ node --test --test-name-pattern="expired" tests/*.test.js        # tests matchin
 supabase functions deploy rapid-task --project-ref <ref>        # deploy the LiveKit token function
 ```
 
-The tests mostly **re-implement the logic they check inline** (timer math, race/lock rules, identity formats) and do not import from `src/`. Changing app code does not break them on its own, so when you change behavior they encode, such as the timer, heartbeat thresholds, LiveKit identity or submission guards, update the matching test too. `tests/security-authorization.test.js` reads `supabase/migrations/20261123_exam_security_reliability_hardening.sql` from disk and checks its contents.
+The tests mostly **re-implement the logic they check inline** (timer math, race/lock rules, identity formats) and do not import from `src/`. Changing app code does not break them on its own, so when you change behavior they encode, such as the timer, heartbeat thresholds, LiveKit identity or submission guards, update the matching test too. `tests/security-authorization.test.js` reads `supabase/migrations/20261123000100_exam_security_reliability_hardening.sql` from disk and checks its contents.
 
 Env vars (`.env`, see `.env.example`): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_CLOUDINARY_CLOUD_NAME`, `VITE_CLOUDINARY_UPLOUD_PRESET` (misspelled this way in `.env.example` and `DEPLOYMENT.md`; `src/utils/cloudinary.js` accepts both spellings), `VITE_GROQ_API_KEY`. The edge function's secrets (`LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_URL`, `SUPABASE_SERVICE_ROLE_KEY`, …) live in Supabase, never in the client.
 

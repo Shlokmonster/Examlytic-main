@@ -4,6 +4,8 @@
  * Colors are the design-system palette (teal / grays / status colors).
  */
 import { alertInfo } from './alerts';
+import { rosterLabel } from './roster';
+import { answerText, questionOutcome } from '../data/mappers/students';
 
 const TEAL = [23, 78, 79];
 const BLACK = [0, 0, 0];
@@ -14,6 +16,14 @@ const SUCCESS = [0, 166, 62];
 const DANGER = [231, 0, 11];
 
 const REVIEW_LABEL = { none: 'Not reviewed', clean: 'Clean', suspicious: 'Suspicious', cheating: 'Cheating confirmed' };
+const RESULT_LABEL = { passed: 'Passed', failed: 'Not passed', pending: 'Grading' };
+const OUTCOME = {
+  correct: { text: 'Correct', color: SUCCESS },
+  partial: { text: 'Partial', color: BLACK },
+  wrong: { text: 'Wrong', color: DANGER },
+  skipped: { text: 'Skipped', color: GRAY },
+  pending: { text: 'Pending', color: GRAY },
+};
 
 const fmtDate = (iso) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
 const fmtClock = (s) => {
@@ -23,6 +33,9 @@ const fmtClock = (s) => {
   return h ? `${h}:${m}:${sec}` : `${m}:${sec}`;
 };
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+const fmtNum = (n) => String(Math.round(Number(n) * 100) / 100);
+const pct = (score) => (score === null || score === undefined ? '—' : `${score}%`);
+const subtitle = (...parts) => parts.filter(Boolean).join(' · ');
 
 async function newDoc() {
   const { jsPDF } = await import('jspdf');
@@ -80,15 +93,15 @@ function sectionTitle(doc, y, text) {
   return y + 14;
 }
 
-function table(doc, y, columns, rows) {
+/**
+ * Simple table. A cell is a value or { text, color }. Long text wraps inside its
+ * column (up to maxLines, then "…"), and each row grows to its tallest cell.
+ */
+function table(doc, y, columns, rows, { maxLines = 4 } = {}) {
   const w = doc.internal.pageSize.getWidth() - 80;
   const total = columns.reduce((s, c) => s + c.width, 0);
-  const xs = [];
-  let acc = 40;
-  columns.forEach((c) => {
-    xs.push(acc);
-    acc += (c.width / total) * w;
-  });
+  const widths = columns.map((c) => (c.width / total) * w);
+  const xs = widths.map((_, i) => 40 + widths.slice(0, i).reduce((s, v) => s + v, 0));
 
   doc.setFillColor(...LIGHT);
   doc.rect(40, y, w, 22, 'F');
@@ -99,63 +112,77 @@ function table(doc, y, columns, rows) {
   y += 22;
 
   doc.setFont('helvetica', 'normal');
+  const lineH = doc.getFontSize() * doc.getLineHeightFactor();
   rows.forEach((row) => {
-    y = ensureSpace(doc, y, 22);
-    columns.forEach((c, i) => {
+    const cells = columns.map((c, i) => {
       const cell = row[c.key];
-      const color = typeof cell === 'object' && cell ? cell.color : null;
-      doc.setTextColor(...(color || BLACK));
-      doc.text(String(typeof cell === 'object' && cell ? cell.text : cell ?? ''), xs[i] + 6, y + 14);
+      const rich = typeof cell === 'object' && cell !== null;
+      let lines = doc.splitTextToSize(String(rich ? cell.text : (cell ?? '')), widths[i] - 12);
+      if (lines.length > maxLines) {
+        lines = lines.slice(0, maxLines);
+        lines[maxLines - 1] = `${lines[maxLines - 1].replace(/\s*\S?$/, '')}…`;
+      }
+      return { lines, color: rich ? cell.color : null };
+    });
+    const h = Math.max(1, ...cells.map((c) => c.lines.length)) * lineH + 12;
+    y = ensureSpace(doc, y, h);
+    cells.forEach((c, i) => {
+      doc.setTextColor(...(c.color || BLACK));
+      doc.text(c.lines, xs[i] + 6, y + 14);
     });
     doc.setDrawColor(...BORDER);
-    doc.line(40, y + 22, 40 + w, y + 22);
-    y += 22;
+    doc.line(40, y + h, 40 + w, y + h);
+    y += h;
   });
   return y + 16;
 }
 
-/** Answer sheet for one attempt. Mock answers until exam_attempts.answers is wired up. */
-export async function downloadAnswerSheet(student, attempt) {
+/** Answer sheet for one attempt: every question, the student's answer, the key and the marks. */
+export async function downloadAnswerSheet(student, attempt, detail) {
   const doc = await newDoc();
-  let y = header(doc, `${attempt.exam_title} — Answer Sheet`, `${student.user_name} · ${student.class_name} · Roll ${student.roll_no}`);
+  let y = header(doc, `${attempt.exam_title} — Answer Sheet`, subtitle(student.user_name, rosterLabel(student), fmtDate(attempt.started_at)));
 
+  const outcomes = detail.questions.map(questionOutcome);
+  const tally = (o) => outcomes.filter((x) => x === o).length;
+  const pending = tally('pending');
   y = factBoxes(doc, y, [
-    ['Score', `${attempt.score}%`, TEAL],
-    ['Correct', attempt.answers.correct, SUCCESS],
-    ['Wrong', attempt.answers.wrong, DANGER],
-    ['Skipped', attempt.answers.skipped],
+    ['Score', pct(attempt.score), TEAL],
+    ['Marks', `${fmtNum(detail.marks_obtained)}/${fmtNum(detail.marks_total)}`],
+    ['Correct', tally('correct'), SUCCESS],
+    ['Wrong', tally('wrong') + tally('partial'), DANGER],
+    ['Skipped', tally('skipped')],
+    ...(pending ? [['Pending', pending]] : []),
     ['Integrity', `${attempt.integrity_score}/100`],
   ]);
 
   y = sectionTitle(doc, y, 'Answers');
-  const opts = ['A', 'B', 'C', 'D'];
-  const rows = Array.from({ length: attempt.answers.total }, (_, i) => {
-    const correct = opts[(i * 3 + 1) % 4];
-    let given;
-    let result;
-    if (i >= attempt.answers.total - attempt.answers.skipped) {
-      given = '—';
-      result = { text: 'Skipped', color: GRAY };
-    } else if (i % Math.max(2, Math.round(attempt.answers.total / Math.max(1, attempt.answers.wrong))) === 1 && attempt.answers.wrong) {
-      given = opts[(i * 3 + 2) % 4];
-      result = { text: 'Wrong', color: DANGER };
-    } else {
-      given = correct;
-      result = { text: 'Correct', color: SUCCESS };
-    }
-    return { q: `Q${i + 1}`, given, correct, result };
-  });
-  table(
-    doc,
-    y,
-    [
-      { key: 'q', label: 'Question', width: 1 },
-      { key: 'given', label: 'Student answer', width: 1.4 },
-      { key: 'correct', label: 'Correct answer', width: 1.4 },
-      { key: 'result', label: 'Result', width: 1.2 },
-    ],
-    rows,
-  );
+  if (!detail.questions.length) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(...GRAY);
+    doc.text('This exam has no saved questions.', 40, y + 4);
+  } else {
+    table(
+      doc,
+      y,
+      [
+        { key: 'q', label: 'Q', width: 0.45 },
+        { key: 'question', label: 'Question', width: 2.4 },
+        { key: 'given', label: 'Student answer', width: 2 },
+        { key: 'correct', label: 'Correct answer', width: 2 },
+        { key: 'marks', label: 'Marks', width: 0.8 },
+        { key: 'result', label: 'Result', width: 0.9 },
+      ],
+      detail.questions.map((q, i) => ({
+        q: q.index + 1,
+        question: q.question,
+        given: answerText(q, q.student_answer) || '—',
+        correct: answerText(q, q.correct_answer) || '—',
+        marks: `${q.awarded === null ? '–' : fmtNum(q.awarded)} / ${fmtNum(q.max_marks)}`,
+        result: OUTCOME[outcomes[i]],
+      })),
+    );
+  }
 
   doc.save(`${slug(student.user_name)}-${slug(attempt.exam_title)}-answers.pdf`);
 }
@@ -163,11 +190,11 @@ export async function downloadAnswerSheet(student, attempt) {
 /** One-file summary of a student across all exams. */
 export async function downloadStudentReport(student, attempts, summary) {
   const doc = await newDoc();
-  let y = header(doc, `${student.user_name} — Student Report`, `${student.class_name} · Roll ${student.roll_no} · ${student.email}`);
+  let y = header(doc, `${student.user_name} — Student Report`, subtitle(rosterLabel(student), student.email));
 
   y = factBoxes(doc, y, [
     ['Exams taken', attempts.length],
-    ['Average score', `${summary.avgScore}%`, TEAL],
+    ['Average score', pct(summary.avgScore), TEAL],
     ['Integrity', `${summary.integrity}/100`],
     ['Total flags', summary.totalFlags, summary.totalFlags ? DANGER : SUCCESS],
   ]);
@@ -188,14 +215,16 @@ export async function downloadStudentReport(student, attempts, summary) {
       { key: 'exam', label: 'Exam', width: 2.2 },
       { key: 'date', label: 'Date', width: 1.3 },
       { key: 'score', label: 'Score', width: 0.9 },
+      { key: 'result', label: 'Result', width: 1.1 },
       { key: 'integrity', label: 'Integrity', width: 1 },
-      { key: 'flags', label: 'Flags', width: 0.8 },
+      { key: 'flags', label: 'Flags', width: 0.7 },
       { key: 'review', label: 'Review', width: 1.6 },
     ],
     attempts.map((a) => ({
       exam: a.exam_title,
       date: fmtDate(a.started_at),
-      score: `${a.score}%`,
+      score: pct(a.score),
+      result: RESULT_LABEL[a.result] || '—',
       integrity: a.integrity_score,
       flags: { text: a.events.length, color: a.events.length ? DANGER : SUCCESS },
       review: REVIEW_LABEL[a.review.status],

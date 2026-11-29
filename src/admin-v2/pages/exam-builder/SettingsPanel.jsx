@@ -1,8 +1,19 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { LuCheck, LuCopy } from 'react-icons/lu';
 import Toggle from '../../components/Toggle';
+import { useData } from '../../data/useData';
+import { listStudents } from '../../data/students';
+import { classesOf } from '../../data/mappers/students';
 
-const CLASSES = ['Class-08', 'Class-09', 'Class-10', 'Class-11', 'Class-12'];
+/** One line under the class: who can join this exam. */
+function accessHint(exam, students) {
+  if (exam.access_mode === 'open') return 'Open exam: anyone with the code can join. Change it in Exams ⋮ → Who can join.';
+  if (!exam.class_name) return 'Pick a class: only its students can join this exam.';
+  const key = exam.class_name.trim().toLowerCase();
+  const n = students.filter((s) => s.class_name.trim().toLowerCase() === key).length;
+  const who = n ? `${n} student${n === 1 ? '' : 's'} in ${exam.class_name} can join` : `No students in ${exam.class_name} yet`;
+  return `${who}. Add more cohorts or students in Exams ⋮ → Who can join.`;
+}
 
 function Section({ title, children }) {
   return (
@@ -15,8 +26,14 @@ function Section({ title, children }) {
 
 export default function SettingsPanel({ exam, onChange, showIssues }) {
   const [copied, setCopied] = useState(false);
+  const studentsQ = useData(listStudents);
+  const students = useMemo(() => studentsQ.data || [], [studentsQ.data]);
+  const classes = useMemo(() => classesOf(students), [students]);
   const set = (patch) => onChange(patch);
   const titleMissing = showIssues && !exam.title.trim();
+  const passInvalid =
+    exam.pass_percentage !== '' && exam.pass_percentage !== null && exam.pass_percentage !== undefined &&
+    !(Number(exam.pass_percentage) >= 0 && Number(exam.pass_percentage) <= 100);
   const windowInvalid =
     showIssues && exam.schedule.mode === 'window' && (!exam.schedule.start_at || !exam.schedule.end_at || exam.schedule.end_at <= exam.schedule.start_at);
 
@@ -48,8 +65,10 @@ export default function SettingsPanel({ exam, onChange, showIssues }) {
           </label>
           <label className="v2-field">
             <span className="v2-field__label">Class</span>
-            <select className="v2-input" value={exam.class_name} onChange={(e) => set({ class_name: e.target.value })}>
-              {CLASSES.map((c) => (
+            <select className="v2-input" value={exam.class_name || ''} onChange={(e) => set({ class_name: e.target.value })}>
+              <option value="">No class</option>
+              {exam.class_name && !classes.includes(exam.class_name) && <option value={exam.class_name}>{exam.class_name}</option>}
+              {classes.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
@@ -57,6 +76,7 @@ export default function SettingsPanel({ exam, onChange, showIssues }) {
             </select>
           </label>
         </div>
+        <p className="v2-field__hint v2-settings__access">{accessHint(exam, students)}</p>
 
         <label className="v2-field">
           <span className="v2-field__label">Duration</span>
@@ -111,6 +131,43 @@ export default function SettingsPanel({ exam, onChange, showIssues }) {
           checked={exam.settings.strict_tabs}
           onChange={(v) => set({ settings: { ...exam.settings, strict_tabs: v } })}
         />
+      </Section>
+
+      <Section title="Grading & results">
+        <label className={`v2-field ${passInvalid ? 'has-error' : ''}`}>
+          <span className="v2-field__label">
+            Pass percentage <span className="v2-field__hint">Leave empty for no pass mark.</span>
+          </span>
+          <span className="v2-input-suffix">
+            <input
+              className="v2-input"
+              type="number"
+              min={0}
+              max={100}
+              step={1}
+              placeholder="e.g. 40"
+              value={exam.pass_percentage ?? ''}
+              onChange={(e) => set({ pass_percentage: e.target.value === '' ? '' : Number(e.target.value) })}
+            />
+            <span>%</span>
+          </span>
+          {passInvalid && <span className="v2-field__error">Enter a number from 0 to 100.</span>}
+        </label>
+        <label className="v2-field">
+          <span className="v2-field__label">Students see their result</span>
+          <select
+            className="v2-input"
+            value={exam.results_visibility || 'immediate'}
+            onChange={(e) => set({ results_visibility: e.target.value })}
+          >
+            <option value="immediate">Right after submitting</option>
+            <option value="after_release">Only after I release results</option>
+            <option value="hidden">Never (score hidden from students)</option>
+          </select>
+        </label>
+        <p className="v2-settings__note">
+          MCQs are marked instantly. Written answers are marked by AI right after submission; you can change those marks later.
+        </p>
       </Section>
 
       <Section title="Schedule">

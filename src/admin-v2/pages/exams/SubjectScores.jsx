@@ -1,7 +1,7 @@
 import { LuArrowUpRight } from 'react-icons/lu';
 import { getSubjectScores } from '../../data/exams';
 import { useData } from '../../data/useData';
-import { Card, IconButton, Skeleton } from '../../components/ui';
+import { Card, ErrorState, IconButton, Skeleton } from '../../components/ui';
 import { useElementWidth } from '../../components/useElementWidth';
 
 const LEVELS = 5;
@@ -68,7 +68,7 @@ function Radar({ scores, width }) {
 }
 
 export default function SubjectScores() {
-  const { data } = useData(getSubjectScores);
+  const { data, error, refetch } = useData(getSubjectScores);
   const [ref, width] = useElementWidth();
 
   return (
@@ -80,7 +80,27 @@ export default function SubjectScores() {
         </IconButton>
       </div>
       <div ref={ref} className="v2-scores__chart">
-        {data && width > 0 ? <Radar scores={data} width={width} /> : <Skeleton height={260} />}
+        {error ? (
+          <ErrorState error={error} onRetry={refetch} />
+        ) : data && data.length < 3 ? (
+          // A radar needs at least 3 subjects; show a plain list until then.
+          data.length === 0 ? (
+            <p className="v2-manage__empty">No graded attempts yet.</p>
+          ) : (
+            <ul className="v2-interest__legend">
+              {data.map((s) => (
+                <li key={s.label}>
+                  <span className="v2-interest__legend-label">{s.label}</span>
+                  <span className="v2-interest__legend-value">— {s.score}%</span>
+                </li>
+              ))}
+            </ul>
+          )
+        ) : data && width > 0 ? (
+          <Radar scores={data} width={width} />
+        ) : (
+          <Skeleton height={260} />
+        )}
       </div>
     </Card>
   );

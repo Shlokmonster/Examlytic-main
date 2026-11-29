@@ -6,7 +6,7 @@ import './Security.css';
 /**
  * Security & privacy as a spec sheet (no cards): grouped hairline rows with
  * small technical tags. ONLY claims the code guarantees today:
- *  - supabase/migrations/20261123_exam_security_reliability_hardening.sql
+ *  - supabase/migrations/20261123000100_exam_security_reliability_hardening.sql
  *    (server grading + deadline + no double submit, stripped answer keys,
  *     locked attempt fields, role protection, immutable logs/flags)
  *  - Google OAuth only (Login.jsx), AI checks in the browser (TF.js), browser permissions.

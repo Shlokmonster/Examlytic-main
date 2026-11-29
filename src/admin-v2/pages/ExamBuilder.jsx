@@ -150,24 +150,37 @@ function Builder({ initial }) {
     const anyQuestion = questions.some((q) => questionIssues(q).length);
     const badWindow =
       exam.schedule.mode === 'window' && (!exam.schedule.start_at || !exam.schedule.end_at || exam.schedule.end_at <= exam.schedule.start_at);
-    return !exam.title.trim() || !(exam.duration_minutes >= 5) || badWindow || !questions.length || anyQuestion;
+    const badPass =
+      exam.pass_percentage !== '' && exam.pass_percentage !== null && exam.pass_percentage !== undefined &&
+      !(Number(exam.pass_percentage) >= 0 && Number(exam.pass_percentage) <= 100);
+    return !exam.title.trim() || !(exam.duration_minutes >= 5) || badWindow || badPass || !questions.length || anyQuestion;
   };
 
   const persist = async (status) => {
     setSaving(true);
+    const isNew = !exam.id;
     try {
       const saved = await saveExam({ ...exam, status, questions });
-      const { questions: _savedQuestions, ...rest } = saved;
+      const { questions: savedQuestions, ...rest } = saved;
       setExam(rest);
+      // Keep the editor's question objects (and selection) but adopt saved ids/marks.
+      setQuestions(savedQuestions);
       setDirty(false);
       setSavedAt(Date.now());
-      return saved;
+      return { saved, isNew };
+    } catch (err) {
+      toast({ message: `Couldn't save the exam. ${err.message || ''}`.trim(), tone: 'danger' });
+      return null;
     } finally {
       setSaving(false);
     }
   };
 
-  const onSaveDraft = () => persist(exam.status === 'published' ? 'published' : 'draft');
+  const onSaveDraft = async () => {
+    const result = await persist(exam.status === 'published' ? 'published' : 'draft');
+    // First save of a new exam: move to its edit address so a refresh reloads it.
+    if (result?.isNew) navigate(`${ADMIN_V2_BASE}/exams/${result.saved.id}/edit`, { replace: true });
+  };
 
   const onPublish = async () => {
     setShowIssues(true);
@@ -176,8 +189,15 @@ function Builder({ initial }) {
       if (firstBad) setSelectedId(firstBad.id);
       return;
     }
-    await persist('published');
-    setPublished(true);
+    if (await persist('published')) setPublished(true);
+  };
+
+  // A brand-new exam stays on /exams/new until the dialog closes; then move to its edit URL.
+  const closePublished = () => {
+    setPublished(false);
+    if (exam.id && location.pathname.endsWith('/exams/new')) {
+      navigate(`${ADMIN_V2_BASE}/exams/${exam.id}/edit`, { replace: true });
+    }
   };
 
   const onBack = () => !dirty || window.confirm('You have unsaved changes. Leave without saving?');
@@ -274,13 +294,13 @@ function Builder({ initial }) {
 
       <Modal
         open={published}
-        onClose={() => setPublished(false)}
+        onClose={closePublished}
         width={460}
         title="Exam published"
-        description={`${exam.title} is live for ${exam.class_name}. Share this code so students can join.`}
+        description={`${exam.title} is published${exam.class_name ? ` for ${exam.class_name}` : ''}. Share this code so students can join.`}
         footer={
           <>
-            <Button variant="outline" size="sm" onClick={() => setPublished(false)}>
+            <Button variant="outline" size="sm" onClick={closePublished}>
               Keep editing
             </Button>
             <Button size="sm" onClick={() => navigate(`${ADMIN_V2_BASE}/exams`)}>
@@ -296,7 +316,7 @@ function Builder({ initial }) {
             {copied ? 'Copied' : 'Copy code'}
           </button>
         </div>
-        <Link to={`${ADMIN_V2_BASE}/live-monitor`} className="v2-linkbtn v2-published__monitor">
+        <Link to={`${ADMIN_V2_BASE}/live-monitor?exam=${exam.id}`} className="v2-linkbtn v2-published__monitor">
           <LuTv aria-hidden="true" /> Open Live Monitor
         </Link>
       </Modal>

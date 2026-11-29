@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { LuSparkles } from 'react-icons/lu';
 import Modal from '../../components/Modal';
 import { Button } from '../../components/ui';
-import { generateQuestionsMock } from '../../data/examBuilder';
+import { generateQuestions } from '../../data/examBuilder';
 
 const MIXES = [
   { value: 'mcq', label: 'Multiple choice' },
@@ -28,7 +28,7 @@ export default function AiGenerateModal({ open, onClose, onGenerated, hasQuestio
     setBusy(true);
     setError('');
     try {
-      const questions = await generateQuestionsMock({ topic: effectiveTopic, count, mix });
+      const questions = await generateQuestions({ topic: effectiveTopic, count, mix });
       onGenerated(questions, hasQuestions ? mode : 'append');
       setTopic('');
     } catch (e) {

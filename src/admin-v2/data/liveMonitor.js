@@ -1,114 +1,117 @@
 /**
- * Admin v2 Live Monitor data layer (mock for now).
+ * Admin v2 Live Monitor data layer (Supabase).
  *
- * Field names follow the real tables:
- *  - exam_attempts: status, stream_status, started_at, last_heartbeat_at
- *  - exam_flags.flag_type / exam_logs.event_type for alert keys
- * Backend phase: sessions from exam_attempts (+ users), live alerts from
- * useRealtimeExamActivity filtered by examId, video from LiveKit (rapid-task).
+ * Reads (admin-only RPCs, migration 20261129000400_live_monitor.sql):
+ *  - admin_live_exams_v1(include)   exams with sessions in the last 24h / open now
+ *  - admin_live_sessions_v1(exam)   one row per attempt with live status + flag count
+ *  - admin_exam_alerts_v1(exam)     AI flags + browser events history
+ * Live alerts come from the shared Realtime channel (useExamActivity), and the
+ * sessions list is re-polled every few seconds by the page.
+ * Actions: warn / message, flag for review, end exam (admin RPCs) and
+ * AI grading of written answers after an end (edge function grade-written).
  */
-
+import supabase from '../../SupabaseClient';
 import { ALERT_TYPES } from '../utils/alerts';
+import { rpc } from './db';
+import { getRoster } from './students';
+import { fetchCached, invalidate } from './useData';
 
 export { ALERT_TYPES };
 
-const delay = (ms = 250) => new Promise((resolve) => setTimeout(resolve, ms));
-const MIN = 60 * 1000;
-const NOW = Date.now();
-
-const EXAMS = [
-  { id: 'live-physics', title: 'Physics Final', class_name: 'Class-10', started_at: new Date(NOW - 48 * MIN).toISOString(), duration_minutes: 120 },
-  { id: 'live-chem', title: 'Chemistry Unit Test', class_name: 'Class-09', started_at: new Date(NOW - 20 * MIN).toISOString(), duration_minutes: 90 },
-  { id: 'live-math', title: 'Math Midterm', class_name: 'Class-08', started_at: new Date(NOW - 95 * MIN).toISOString(), duration_minutes: 120 },
-];
-
 const ALERT_KEYS = Object.keys(ALERT_TYPES);
 
-const FIRST = ['Aarav', 'Lukas', 'Sara', 'Rahul', 'Emma', 'Noah', 'Priya', 'Liam', 'Ayesha', 'Mateo', 'Zara', 'Ethan', 'Isha', 'Omar', 'Mia', 'Kabir'];
-const LAST = ['Sharma', 'Shen', 'Khan', 'Patel', 'Garcia', 'Muller', 'Das', 'Rossi', 'Ahmed', 'Kim', 'Singh', 'Lopez'];
-
-function buildSessions(exam, count, seed) {
-  const start = new Date(exam.started_at).getTime();
-  return Array.from({ length: count }, (_, i) => {
-    const n = i + seed;
-    const completed = i % 9 === 8;
-    const reconnecting = !completed && i % 13 === 5;
-    return {
-      id: `${exam.id}-att-${i + 1}`,
-      exam_id: exam.id,
-      student_id: `stu-${String(n + 1).padStart(3, '0')}`,
-      user_name: `${FIRST[n % FIRST.length]} ${LAST[(n * 5) % LAST.length]}`,
-      class_name: exam.class_name,
-      roll_no: String(1001 + n),
-      status: completed ? 'completed' : reconnecting ? 'interrupted' : 'in_progress',
-      stream_status: reconnecting ? 'STREAM_RECONNECTING' : completed ? 'STREAM_DISCONNECTED' : 'STREAM_CONNECTED',
-      started_at: new Date(start + ((i * 7) % 6) * MIN).toISOString(),
-      last_heartbeat_at: new Date(NOW - (reconnecting ? 52 : 6) * 1000).toISOString(),
-      flags_count: [0, 0, 2, 0, 0, 1, 0, 4, 0, 0, 3, 0, 0, 0, 1, 0][i % 16],
-    };
-  });
+export async function listLiveExams(includeExamId = null) {
+  const rows = await rpc('admin_live_exams_v1', { p_include_exam_id: includeExamId || null });
+  return (rows || []).map((r) => ({
+    id: r.id,
+    title: r.title,
+    class_name: r.class_name || '',
+    code: r.code,
+    started_at: r.started_at,
+    duration_minutes: Number(r.duration_minutes) || 90,
+    students: Number(r.students) || 0,
+    active: Number(r.active) || 0,
+  }));
 }
 
-const SESSIONS = {
-  'live-physics': buildSessions(EXAMS[0], 48, 0),
-  'live-chem': buildSessions(EXAMS[1], 36, 7),
-  'live-math': buildSessions(EXAMS[2], 42, 3),
-};
-
-export async function listLiveExams() {
-  await delay();
-  return EXAMS.map((e) => ({ ...e, students: SESSIONS[e.id].length }));
+/** className: the exam's class, used when the student has no class of their own. */
+export async function listSessions(examId, className = '') {
+  if (!examId) return [];
+  const [rows, roster] = await Promise.all([
+    rpc('admin_live_sessions_v1', { p_exam_id: examId }),
+    fetchCached(getRoster).catch(() => new Map()),
+  ]);
+  return (rows || []).map((r) => ({
+    id: r.id,
+    exam_id: r.exam_id,
+    student_id: r.student_id,
+    user_name: r.user_name || 'Student',
+    email: r.email || '',
+    user_avatar: r.user_avatar || null,
+    class_name: roster.get(r.student_id)?.class_name || className,
+    roll_no: roster.get(r.student_id)?.roll_no || '',
+    status: r.status,
+    stream_status: r.stream_status || 'STREAM_NOT_STARTED',
+    started_at: r.started_at,
+    last_heartbeat_at: r.last_heartbeat_at,
+    submitted_at: r.submitted_at,
+    flags_count: (Number(r.flags_count) || 0) + (Number(r.events_count) || 0),
+  }));
 }
 
-export async function listSessions(examId) {
-  await delay();
-  return SESSIONS[examId] || [];
-}
-
-let alertSeq = 0;
-function makeAlert(session, type, at) {
-  alertSeq += 1;
-  return {
-    id: `alert-${alertSeq}`,
-    exam_id: session.exam_id,
-    attempt_id: session.id,
-    student_id: session.student_id,
-    user_name: session.user_name,
-    type,
-    created_at: new Date(at).toISOString(),
-  };
-}
-
-/** Seed history: one alert per existing flag, spread over the last 40 minutes. */
 export async function listAlerts(examId) {
-  await delay();
-  const sessions = SESSIONS[examId] || [];
-  const alerts = [];
-  sessions.forEach((s, i) => {
-    for (let k = 0; k < s.flags_count; k += 1) {
-      const type = ALERT_KEYS[(i + k * 3) % ALERT_KEYS.length];
-      alerts.push(makeAlert(s, type, NOW - ((i * 3 + k * 7) % 40) * MIN - k * 1000));
-    }
-  });
-  return alerts.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  if (!examId) return [];
+  const rows = await rpc('admin_exam_alerts_v1', { p_exam_id: examId, p_types: ALERT_KEYS, p_limit: 200 });
+  return (rows || []).map((r) => ({
+    id: r.id,
+    exam_id: r.exam_id,
+    attempt_id: r.attempt_id,
+    student_id: r.student_id,
+    user_name: r.user_name || 'Student',
+    type: r.type,
+    created_at: r.created_at,
+  }));
 }
 
-/**
- * Simulated realtime feed: emits a random alert for an active session every 6–10s.
- * Returns an unsubscribe function (same shape a Supabase channel wrapper would have).
- */
-export function subscribeMockAlerts(sessions, onAlert) {
-  const active = sessions.filter((s) => s.status === 'in_progress');
-  if (!active.length) return () => {};
-  let timer;
-  const schedule = () => {
-    timer = setTimeout(() => {
-      const s = active[Math.floor(Math.random() * active.length)];
-      const type = ALERT_KEYS[Math.floor(Math.random() * ALERT_KEYS.length)];
-      onAlert({ ...makeAlert(s, type, Date.now()), isNew: true });
-      schedule();
-    }, 6000 + Math.random() * 4000);
+/** Realtime activity event (useExamActivity) -> alert row for this exam, or null. */
+export function toLiveAlert(event, examId, sessionsByAttempt) {
+  if (!event || !ALERT_TYPES[event.type]) return null;
+  const session = event.examAttemptId ? sessionsByAttempt.get(event.examAttemptId) : null;
+  const eventExam = event.examId || session?.exam_id || null;
+  if (eventExam !== examId || !session) return null;
+  return {
+    id: event.dedupeKey || `${event.source}:${event.id}`,
+    exam_id: examId,
+    attempt_id: event.examAttemptId,
+    student_id: event.studentId,
+    user_name: session.user_name,
+    type: event.type,
+    created_at: event.createdAt,
+    isNew: true,
   };
-  schedule();
-  return () => clearTimeout(timer);
+}
+
+/* ---- Proctor actions ---- */
+
+export async function sendProctorMessage(attemptId, kind, body = '') {
+  await rpc('admin_send_proctor_message_v1', { p_attempt_id: attemptId, p_kind: kind, p_body: body });
+}
+
+/** Flag for review: the attempt goes to the Review Queue once the student finishes. */
+export async function flagAttempt(attemptId, note = '') {
+  await rpc('admin_flag_attempt_v1', { p_attempt_id: attemptId, p_note: note });
+  invalidate('reviews');
+}
+
+/** Ends the exam for one student. Written answers are then graded by AI. */
+export async function terminateAttempt(attemptId, reason = '') {
+  const result = await rpc('admin_terminate_attempt_v1', { p_attempt_id: attemptId, p_reason: reason });
+  if (result?.success === false) {
+    throw new Error(result.error === 'ALREADY_FINISHED' ? 'This student has already finished.' : 'Could not end the exam.');
+  }
+  if (Number(result?.pending_count) > 0) {
+    supabase.functions.invoke('grade-written', { body: { attempt_id: attemptId } }).catch(() => {});
+  }
+  invalidate('attempts', 'exams', 'reviews');
+  return result;
 }

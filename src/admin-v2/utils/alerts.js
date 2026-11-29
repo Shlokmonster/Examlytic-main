@@ -11,6 +11,10 @@ export const ALERT_TYPES = {
   FULLSCREEN_EXIT: { label: 'Exited fullscreen', category: 'browser', severity: 'warning' },
   SCREEN_SHARE_STOPPED: { label: 'Stopped screen share', category: 'browser', severity: 'danger' },
   COPY_CUT_PASTE: { label: 'Copy / paste attempt', category: 'browser', severity: 'warning' },
+  // Written by the proctor from Live Monitor (admin RPCs)
+  PROCTOR_FLAGGED: { label: 'Flagged by proctor', category: 'proctor', severity: 'danger' },
+  PROCTOR_WARNING: { label: 'Warning sent', category: 'proctor', severity: 'warning' },
+  PROCTOR_TERMINATED: { label: 'Exam ended by proctor', category: 'proctor', severity: 'danger' },
 };
 
 export const alertInfo = (type) => ALERT_TYPES[type] || { label: type, category: 'browser', severity: 'warning' };

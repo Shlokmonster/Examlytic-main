@@ -474,3 +474,4 @@
   .admin-v2 .v2-option__letter,
   .admin-v2 .v2-qedit-empty__card { transition: none; }
 }
+.admin-v2 .v2-settings__access { margin: calc(var(--space-1) * -1) 0 0; font-size: var(--fs-body-3); }

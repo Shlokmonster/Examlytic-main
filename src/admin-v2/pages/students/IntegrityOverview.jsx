@@ -1,6 +1,6 @@
 import { getIntegrityOverview } from '../../data/students';
 import { useData } from '../../data/useData';
-import { Card, Skeleton } from '../../components/ui';
+import { Card, ErrorState, Skeleton } from '../../components/ui';
 
 const TICKS = 60;
 const SIZE = 168;
@@ -11,6 +11,8 @@ const BANDS = [
   { key: 'low', label: 'Low', range: 'Below 70', color: 'var(--color-danger)' },
 ];
 
+const EMPTY_TICK = 'var(--color-gray-100)';
+
 function TickRing({ counts, total }) {
   const c = SIZE / 2;
   const rOuter = c - 2;
@@ -18,7 +20,7 @@ function TickRing({ counts, total }) {
   const cuts = [];
   let acc = 0;
   BANDS.forEach((b) => {
-    acc += counts[b.key] / total;
+    acc += total ? counts[b.key] / total : 0;
     cuts.push(acc);
   });
 
@@ -27,7 +29,7 @@ function TickRing({ counts, total }) {
       <svg width={SIZE} height={SIZE} aria-hidden="true">
         {Array.from({ length: TICKS }, (_, i) => {
           const t = i / TICKS;
-          const band = BANDS[cuts.findIndex((cut) => t < cut)] || BANDS[BANDS.length - 1];
+          const band = total ? BANDS[cuts.findIndex((cut) => t < cut)] || BANDS[BANDS.length - 1] : null;
           const a = (t * 360 - 90) * (Math.PI / 180);
           return (
             <line
@@ -36,7 +38,7 @@ function TickRing({ counts, total }) {
               y1={c + rInner * Math.sin(a)}
               x2={c + rOuter * Math.cos(a)}
               y2={c + rOuter * Math.sin(a)}
-              stroke={band.color}
+              stroke={band ? band.color : EMPTY_TICK}
               strokeWidth="4"
               strokeLinecap="round"
             />
@@ -45,19 +47,21 @@ function TickRing({ counts, total }) {
       </svg>
       <div className="v2-integrity__center">
         <span className="v2-integrity__center-num">{total}</span>
-        <span className="v2-integrity__center-label">Students</span>
+        <span className="v2-integrity__center-label">Tested</span>
       </div>
     </div>
   );
 }
 
 export default function IntegrityOverview() {
-  const { data } = useData(getIntegrityOverview);
+  const { data, error, refetch } = useData(getIntegrityOverview);
 
   return (
     <Card className="v2-integrity">
       <h2 className="v2-side-title">Integrity Overview</h2>
-      {!data ? (
+      {error ? (
+        <ErrorState error={error} onRetry={refetch} compact style={{ marginTop: 16 }} />
+      ) : !data ? (
         <Skeleton height={180} style={{ marginTop: 16 }} />
       ) : (
         <div className="v2-integrity__body">

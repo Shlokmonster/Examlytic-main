@@ -1,10 +1,10 @@
 import { getTopViolations } from '../../data/students';
 import { useData } from '../../data/useData';
-import { Card, Skeleton } from '../../components/ui';
+import { Card, ErrorState, Skeleton } from '../../components/ui';
 
 export default function TopViolations() {
-  const { data } = useData(getTopViolations);
-  const max = data ? Math.max(...data.map((v) => v.count)) : 1;
+  const { data, error, refetch } = useData(getTopViolations);
+  const max = Math.max(1, ...(data || []).map((v) => v.count));
 
   return (
     <Card className="v2-violations">
@@ -12,8 +12,12 @@ export default function TopViolations() {
         <h2 className="v2-side-title">Top Violations</h2>
         <span className="v2-side-meta">Last 30 days</span>
       </div>
-      {!data ? (
+      {error ? (
+        <ErrorState error={error} onRetry={refetch} compact style={{ marginTop: 16 }} />
+      ) : !data ? (
         <Skeleton height={200} style={{ marginTop: 16 }} />
+      ) : data.length === 0 ? (
+        <p className="v2-students__side-empty">No violations in the last 30 days.</p>
       ) : (
         <ul className="v2-violations__list">
           {data.map((v) => (

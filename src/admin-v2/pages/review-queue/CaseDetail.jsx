@@ -7,7 +7,9 @@ import { ADMIN_V2_BASE } from '../../layout/navItems';
 import { PRIORITY, flagBreakdown } from '../../data/reviews';
 import { alertInfo } from '../../utils/alerts';
 import { relativeTime } from '../../utils/time';
+import { rosterLabel } from '../../utils/roster';
 import RecordingPlayer from '../student-profile/RecordingPlayer';
+import AdminReports from '../student-profile/AdminReports';
 import { REVIEW_LABEL, REVIEW_OPTIONS, integrityTone } from '../student-profile/summary';
 
 const fmtDate = (iso) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
@@ -26,7 +28,7 @@ export default function CaseDetail({ item, onDecide, onReopen, position }) {
   const events = [...attempt.events].sort((a, b) => a.offset_seconds - b.offset_seconds);
   const breakdown = flagBreakdown(events);
   const activeId = [...events].reverse().find((e) => e.offset_seconds <= time)?.id;
-  const hasRecording = Boolean(attempt.recording_duration);
+  const hasRecording = Boolean(attempt.recording_duration || attempt.recording_url);
   const priority = PRIORITY[item.priority];
   const decided = review && REVIEW_OPTIONS.find((o) => o.value === review.status);
 
@@ -38,7 +40,7 @@ export default function CaseDetail({ item, onDecide, onReopen, position }) {
           <div className="v2-person__text">
             <h2 className="h3 v2-case__name">{student.user_name}</h2>
             <span className="v2-person__email">
-              {student.class_name} · Roll {student.roll_no} · {student.email}
+              {[rosterLabel(student), student.email].filter(Boolean).join(' · ')}
             </span>
           </div>
         </div>
@@ -55,7 +57,7 @@ export default function CaseDetail({ item, onDecide, onReopen, position }) {
         <span>{fmtDate(attempt.started_at)}</span>
         <span>{attempt.duration_minutes} min</span>
         <span>
-          Score <strong>{attempt.score}%</strong>
+          Score <strong>{attempt.score === null ? '—' : `${attempt.score}%`}</strong>
         </span>
         <span>
           Integrity <span className={`v2-pill v2-pill--${integrityTone(attempt.integrity_score)}`}>{attempt.integrity_score}</span>
@@ -78,8 +80,15 @@ export default function CaseDetail({ item, onDecide, onReopen, position }) {
         </ul>
       </section>
 
+      <AdminReports
+        events={events}
+        maxSeconds={attempt.recording_duration || attempt.duration_minutes * 60}
+        onJump={hasRecording ? (s) => setTime(Math.max(0, s - 3)) : undefined}
+      />
+
       <section className="v2-case__evidence">
         <RecordingPlayer
+          recordingUrl={attempt.recording_url}
           duration={attempt.recording_duration}
           events={events}
           time={time}

@@ -7,7 +7,6 @@ const WALL_TABS = [
   { value: 'all', label: 'All' },
   { value: 'flagged', label: 'Flagged' },
   { value: 'reconnecting', label: 'Reconnecting' },
-  { value: 'submitted', label: 'Submitted' },
 ];
 
 const WALL_SORTS = [
@@ -35,6 +34,7 @@ export default function StudentWall({
   pulses,
   onOpen,
   loading,
+  feedsFor = () => ({}),
 }) {
   const pages = Math.max(1, Math.ceil(sessions.length / PAGE_SIZE));
   const current = Math.min(page, pages);
@@ -89,7 +89,7 @@ export default function StudentWall({
           ))}
         </div>
       ) : pageRows.length === 0 ? (
-        <p className="v2-wall__empty">No students in this view.</p>
+        <p className="v2-wall__empty">{tab === 'all' ? 'No students are taking this exam right now.' : 'No students in this view.'}</p>
       ) : (
         <div className="v2-wall__grid" style={{ '--wall-cols': cols }}>
           {pageRows.map((s) => (
@@ -99,6 +99,7 @@ export default function StudentWall({
               secondsLeft={secondsLeft(s, exam, now)}
               pulse={pulses[s.id] || 0}
               onOpen={() => onOpen(s.id)}
+              feeds={feedsFor(s)}
             />
           ))}
         </div>

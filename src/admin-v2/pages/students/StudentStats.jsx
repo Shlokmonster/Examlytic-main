@@ -1,12 +1,13 @@
 import { LuChartColumn, LuShieldAlert, LuTv, LuUsers } from 'react-icons/lu';
 import { getStudentStats } from '../../data/students';
 import { useData } from '../../data/useData';
-import { Change } from '../../components/ui';
+import { Change, ErrorState } from '../../components/ui';
 import StatCard, { StatCardSkeleton } from '../../components/StatCard';
 
 export default function StudentStats() {
-  const { data, loading } = useData(getStudentStats);
+  const { data, loading, error, refetch } = useData(getStudentStats);
 
+  if (error) return <ErrorState error={error} onRetry={refetch} />;
   if (loading || !data) {
     return (
       <div className="v2-stats v2-stats--4">
@@ -33,7 +34,7 @@ export default function StudentStats() {
       </StatCard>
 
       <StatCard label="Average Score" icon={LuChartColumn} tone="warning">
-        <span className="v2-stat__num">{data.averageScore.pct}%</span>
+        <span className="v2-stat__num">{data.averageScore.pct === null ? '—' : `${data.averageScore.pct}%`}</span>
         <span className="v2-stat__unit">Marks</span>
         <Change value={data.averageScore.changePct} />
       </StatCard>

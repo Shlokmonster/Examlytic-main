@@ -12,9 +12,17 @@ export function secondsLeft(session, exam, now) {
   return Math.max(0, (end - now) / 1000);
 }
 
+/**
+ * live | reconnecting | lost | submitted | ended (by proctor) | expired (time ran out, not submitted)
+ * `interrupted` comes from the server when no heartbeat arrived for 45s.
+ */
 export function connectionOf(session) {
   if (session.status === 'completed') return 'submitted';
+  if (session.status === 'terminated') return 'ended';
+  if (session.status === 'expired') return 'expired';
   if (session.status === 'interrupted' || session.stream_status === 'STREAM_RECONNECTING') return 'reconnecting';
   if (session.stream_status === 'STREAM_DISCONNECTED') return 'lost';
   return 'live';
 }
+
+export const isFinished = (session) => ['submitted', 'ended', 'expired'].includes(connectionOf(session));

@@ -497,3 +497,104 @@
   .admin-v2 .v2-manage__track,
   .admin-v2 .v2-hero__cta-icon { transition: none; }
 }
+
+
+/* ---- Who can join (exam access) ---- */
+.admin-v2 .v2-access__modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.admin-v2 .v2-access__mode {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-2);
+  row-gap: 2px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+.admin-v2 .v2-access__mode svg { width: 16px; height: 16px; color: var(--text-secondary); }
+.admin-v2 .v2-access__mode:hover { border-color: var(--border-strong); }
+.admin-v2 .v2-access__mode.is-active { border-color: var(--color-primary); background: var(--color-primary-10); }
+.admin-v2 .v2-access__mode.is-active svg { color: var(--color-primary); }
+.admin-v2 .v2-access__mode:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.admin-v2 .v2-access__mode-label { font-size: var(--fs-body-2); font-weight: var(--fw-semibold); color: var(--color-black); }
+.admin-v2 .v2-access__mode-desc { grid-column: 2; font-size: var(--fs-body-3); color: var(--text-secondary); }
+
+.admin-v2 .v2-access__warn {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-warning-15);
+  font-size: var(--fs-body-3);
+  color: var(--color-black);
+}
+
+.admin-v2 .v2-access__chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.admin-v2 .v2-access__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 30px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  font-size: var(--fs-body-3);
+  font-weight: var(--fw-medium);
+  color: var(--color-black);
+}
+.admin-v2 .v2-access__chip.is-fixed { padding-right: var(--space-3); background: var(--bg-muted); }
+.admin-v2 .v2-access__chip-note { color: var(--text-secondary); font-weight: var(--fw-regular); }
+.admin-v2 .v2-access__chip-x {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.admin-v2 .v2-access__chip-x svg { width: 12px; height: 12px; }
+.admin-v2 .v2-access__chip-x:hover { background: var(--bg-muted); color: var(--color-black); }
+.admin-v2 .v2-access__chip-x:focus-visible { outline: 2px solid var(--color-primary); }
+.admin-v2 .v2-access__add-cohort { width: auto; min-height: 30px; padding: 2px var(--space-3); border-radius: var(--radius-full); font-size: var(--fs-body-3); }
+.admin-v2 .v2-access__hint { margin-left: 0; font-size: var(--fs-body-3); }
+
+.admin-v2 .v2-access__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.admin-v2 .v2-access__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}
+.admin-v2 .v2-access__row + .v2-access__row { border-top: 1px solid var(--border); }
+.admin-v2 .v2-access__row .v2-person__text { flex: 1; min-width: 0; }
+.admin-v2 .v2-access__row.is-removed .v2-person__name { color: var(--text-secondary); text-decoration: line-through; }
+.admin-v2 .v2-access__row .v2-linkbtn svg { width: 12px; height: 12px; }
+.admin-v2 .v2-access__empty { padding: var(--space-3); font-size: var(--fs-body-3); color: var(--text-secondary); }
+.admin-v2 .v2-access__add { display: flex; gap: var(--space-2); }
+.admin-v2 .v2-access__add .v2-input { flex: 1; }
+
+@media (max-width: 640px) {
+  .admin-v2 .v2-access__modes { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-v2 .v2-access__mode { transition: none; }
+}

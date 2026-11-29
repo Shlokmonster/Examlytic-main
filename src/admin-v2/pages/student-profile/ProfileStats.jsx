@@ -12,7 +12,7 @@ export default function ProfileStats({ attempts, summary }) {
       </StatCard>
 
       <StatCard label="Average score" icon={LuChartColumn} tone="warning">
-        <span className="v2-stat__num">{summary.avgScore}%</span>
+        <span className="v2-stat__num">{summary.avgScore === null ? '—' : `${summary.avgScore}%`}</span>
         <span className="v2-stat__unit">Marks</span>
         <Change value={summary.scoreChange} />
       </StatCard>

@@ -24,7 +24,8 @@ function Login() {
                     redirectTo: window.location.origin,
                     queryParams: {
                         access_type: "offline",
-                        prompt: "consent",
+                        // select_account: always show the account picker, so "Switch account" works
+                        prompt: "select_account consent",
                         scope: "email profile",
                     },
                 },

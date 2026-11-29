@@ -11,3 +11,16 @@ export function relativeTime(iso, now = Date.now()) {
 }
 
 export const isToday = (iso) => new Date(iso).toDateString() === new Date().toDateString();
+
+/**
+ * "13:43" / "1:02:05" / "95" -> seconds. '' -> null (not given). Anything else -> NaN.
+ * Minutes and seconds after the first part must be 0–59.
+ */
+export function parseClock(text) {
+  const value = String(text ?? '').trim();
+  if (!value) return null;
+  if (!/^\d{1,3}(:\d{1,2}){0,2}$/.test(value)) return NaN;
+  const parts = value.split(':').map(Number);
+  if (parts.slice(1).some((p) => p > 59)) return NaN;
+  return parts.reduce((total, p) => total * 60 + p, 0);
+}

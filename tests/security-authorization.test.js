@@ -319,12 +319,12 @@ describe('[Unit / Logic Simulation] Security & Authorization Boundaries', () => 
 /**
  * ==============================================================================
  * SUITE B: [Schema Contract & Static Inspection] Database Migration Permissions
- * Inspects supabase/migrations/20261123_exam_security_reliability_hardening.sql
+ * Inspects supabase/migrations/20261123000100_exam_security_reliability_hardening.sql
  * directly to verify exact SQL declarations, search paths, and privilege revokes.
  * ==============================================================================
  */
 describe('[Schema Contract & Static Inspection] Database Migration Permissions', () => {
-  const migrationPath = path.resolve(__dirname, '../supabase/migrations/20261123_exam_security_reliability_hardening.sql');
+  const migrationPath = path.resolve(__dirname, '../supabase/migrations/20261123000100_exam_security_reliability_hardening.sql');
   const sqlContent = fs.readFileSync(migrationPath, 'utf8');
 
   // TEST 12: PUBLIC execution permissions are checked and revoked

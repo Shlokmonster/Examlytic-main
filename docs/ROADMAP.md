@@ -29,6 +29,59 @@ Branch: `ui-revamp`. Detailed checklists live in `docs/admin-v2/`.
 
 ---
 
+## Backend wiring (branch `backend-wiring`, started 2026-11-29)
+The plan is in `~/.claude/plans/okay-so-we-are-tidy-puzzle-of-…md`. The DB audit is in `docs/backend/db-audit-2026-11-29.md`. SQL trial tests live in `supabase/sql-tests/` and run with `psql "service=examlytic"`. Every migration is pushed with `supabase db push` after the user approves it.
+
+| Step | Status |
+|---|---|
+| 0. Audit, migration baseline (14-digit versions, history repaired) | ✅ |
+| 1. Fix: marks not saved since 23 Nov (trigger blocked the submit RPC) | ✅ live, user-verified |
+| Exams page: real list, lock, duplicate, archive, short codes, status/schedule, real widgets, invite box; student short-code entry and blocked reasons | ✅ approved |
+| Exam Builder: real save, marks, pass %, result visibility, results table, AI generate + AI grading of written answers (edge functions `generate-questions`, `grade-written`), result card on the done page | ✅ approved |
+| Live Monitor: real live exams/sessions (10s poll), realtime alerts, LiveKit video tiles, connection badge, Expired tab, Warn/Message/Flag/End exam (table `proctor_messages` + admin RPCs, student page listens), `rapid-task` secured (login required; viewers = admins; publishers = own open attempt). Fix 2026-11-29: shows only students mid-exam; dropdown lists only running exams (migration 20261129000500); camera + screen feeds both shown (track name read from the publication) | ✅ approved |
+| Review Queue (done before Students, user request): real cases (proctor-flagged/reported + serious or 3+ events, finished attempts only), saved verdicts in `attempt_reviews` with reviewer + time, undo/reopen, real recording player with download, error state; Live Monitor flag/end refresh the queue (migration 20261129000600) | ✅ approved |
+| Students & Profile: real list/stats/integrity/top violations/top performers, class + roll no (edit one, bulk "Set class", CSV import matched by email; students can't change their own), Export CSV, Invite Students, row menu answer sheet + report incident; profile exam history with pass/fail, shared verdicts, answers & marks panel with teacher marks for written answers (AI never overrides), real answer-sheet + report PDFs; Review Queue and Live Monitor show the student's own class/roll (migration 20261129000700) | ✅ approved |
+| Incident reports (fix): a report on a decided case reopens it to Pending (old verdict kept in the report, shown as "previously marked …"), notes + reporter shown in an "Admin reports" box in the Review Queue and Attempt Review, optional time in recording, attempt start time in the Report picker (migration 20261129000800) | ✅ approved |
+| Roster + exam access: CSV creates "Not signed in yet" students (Name/Email/Class/Roll), linked on first Google sign-in by verified email; students can't change their email; Exams ⋮ → Who can join (Open / Assigned: exam class + extra cohorts + add/remove single students); new exams Assigned to their class; DB-enforced at code lookup, exam link, attempt start and `exams` reads; publishing an assigned exam nobody can join is refused; blocked page with Switch account (migration 20261129000900) | ✅ approved |
+| Results → Question Bank → Settings → Dashboard | after |
+
+Notes:
+- The Groq key is now a Supabase secret (`GROQ_API_KEY`). Rotate it at switchover, because the old `CreateExam` still ships `VITE_GROQ_API_KEY` in the browser.
+- The DB password was shared in chat on 2026-11-29. Rotate it, then update `~/.pgpass`.
+
+## Future feature: student roster, cohorts and email invites
+Planned and approved by the user on 2026-11-29. **Build this after the current backend-wiring phases.**
+
+1. **Roster import** (CSV: name, email, roll no, cohort, optional phone).
+   - Creates pre-registered student profiles before the student ever logs in. They are marked "Invited, not joined yet".
+   - On the student's first Google sign-in the profile links automatically by matching the **signed** login email.
+   - Shows an import preview ("48 new, 3 updated, 2 errors (row 7: bad email)"). Nothing is saved until the admin confirms.
+2. **Cohorts** (table plus management UI on the Students page: create, rename, move students, see counts).
+   - Each student is assigned one cohort. Multiple cohorts per student is a possible later option.
+   - Exams can optionally be **restricted to selected cohorts**. Only those students can join, which also stops code sharing between batches.
+   - The `users.class_name` values from the Students phase **migrate into cohorts** (decided: "Class" becomes the cohort).
+3. **Invite wizard** (Students page → Invite Students):
+   1. pick a published exam;
+   2. pick cohorts, then untick individual students (each row shows already invited / already taken);
+   3. preview the branded email (institute name and logo from Settings; exam name, window, duration, rules, a "Start exam" button);
+   4. send now or schedule, with an optional reminder. A summary shows "Sending to N students".
+4. **Personal one-time join links** (`/join/<token>`).
+   - Each link is bound to the invited student's email and expires when the exam window closes. A forwarded link doesn't work for someone else.
+   - Flow: sign in with Google → exam pre-selected → straight to the system check.
+   - The exam code is still included as a fallback.
+5. **Email delivery** with **Resend** (or SendGrid), from a Supabase Edge Function.
+   - The API key is a Supabase secret, never in the browser.
+   - A verified sending domain (SPF/DKIM) is required so mail doesn't go to spam.
+   - Every email includes the institute name and contact.
+6. **Tracking:**
+   - per-student status: sent / delivered / opened / joined / submitted / bounced;
+   - "Resend to students who haven't joined";
+   - automatic reminders;
+   - an audit log of who sent what to whom, and when.
+7. **Later:** result-release emails, WhatsApp/SMS invites (popular in India), cohort comparison in Results.
+
+**Until then:** the Students page "Invite Students" button opens the existing join-link + exam-code box (the same one as on the Exams page).
+
 ## Next goals, in order
 
 ### 0. Landing page ← current focus
@@ -102,3 +155,15 @@ Point `/admin` to v2, delete the old admin files (`AdminDashboard.jsx`, `CreateE
 - **Improvements are recorded per page** and implemented only after the whole UI is built.
 - **Product feel:** professional SaaS. Few features, but each one impactful. Don't add pages just to fill the menu.
 - **Commits:** only when the user says so.
+
+## Roster and exam access (agreed with the user on 2026-11-29, built — see table above)
+
+- **Roster:** CSV import creates students before they sign in (name, email, class, roll no), shown as "Not signed in yet". On first Google sign-in the exact verified email links the account to its roster entry (official name, class, roll no). `public.users.id` references `auth.users`, so pre-created students need their own roster table.
+- **Cohort = the student's Class.** One student is in exactly one cohort.
+- **Exam access**, set from the Exams page ⋮ menu → "Who can join":
+  - *Open*: anyone signed in with the code. **All existing exams become Open.**
+  - *Assigned*: one or more cohorts, plus individual students added (e.g. one Class-9 student on a Class-10 exam) or removed by the admin.
+  - **New exams start Assigned to the Class chosen in the Exam Builder.** An Assigned exam with nobody assigned can't be published.
+- **Enforced in the database** with the Google-verified email at: code lookup, exam link, attempt start (insert guard) and question loading. A different email is blocked from Assigned exams (message + "Switch account") but can take Open exams. Admins can always preview.
+- Membership is checked when joining: added later = can join; removed = can't start (a running attempt finishes).
+

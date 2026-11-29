@@ -1,35 +1,57 @@
-import { useEffect, useRef } from 'react';
-import { LuGauge, LuPause, LuPlay, LuRotateCcw, LuRotateCw, LuVideoOff } from 'react-icons/lu';
+import { useEffect, useRef, useState } from 'react';
+import { LuDownload, LuGauge, LuPause, LuPlay, LuRotateCcw, LuRotateCw, LuVideoOff } from 'react-icons/lu';
 import { formatDuration } from '../../components/useNow';
 import { ScreenFeed } from '../live-monitor/StudentTile';
 import { alertInfo } from '../../utils/alerts';
+import { downloadUrl } from '../../data/mappers/reviews';
 
 const SPEEDS = [1, 2, 4, 8];
 const TICK_MS = 250;
 
 /**
- * Controlled recording player. In the mock phase it runs a simulated clock;
- * in the backend phase the same controls/markers drive a real <video src={recording_url}>.
+ * Controlled recording player. With `recordingUrl` (the attempt's Cloudinary
+ * recording) a real <video> is the clock: its time drives the markers and the
+ * controls drive it. Without a URL it falls back to a simulated clock.
  */
-export default function RecordingPlayer({ duration, events, time, playing, speed, onTime, onPlaying, onSpeed }) {
+export default function RecordingPlayer({ recordingUrl = null, duration: durationProp, events, time, playing, speed, onTime, onPlaying, onSpeed }) {
   const trackRef = useRef(null);
+  const videoRef = useRef(null);
   const timeRef = useRef(time);
+  const [metaDuration, setMetaDuration] = useState(null);
+  const [videoError, setVideoError] = useState(false);
+  const duration = durationProp || metaDuration;
+  const hasVideo = Boolean(recordingUrl) && !videoError;
   useEffect(() => {
     timeRef.current = time;
   }, [time]);
 
-  // Simulated playback clock
+  // Real video: follow play/pause, speed and seeks coming from the controls.
   useEffect(() => {
-    if (!playing || !duration) return undefined;
+    const v = videoRef.current;
+    if (!hasVideo || !v) return;
+    if (playing) v.play().catch(() => onPlaying(false));
+    else v.pause();
+  }, [playing, hasVideo, onPlaying]);
+  useEffect(() => {
+    if (hasVideo && videoRef.current) videoRef.current.playbackRate = speed;
+  }, [speed, hasVideo]);
+  useEffect(() => {
+    const v = videoRef.current;
+    if (hasVideo && v && Math.abs(v.currentTime - time) > 1) v.currentTime = time;
+  }, [time, hasVideo]);
+
+  // Simulated playback clock (no recording URL)
+  useEffect(() => {
+    if (hasVideo || !playing || !duration) return undefined;
     const id = setInterval(() => {
       const next = Math.min(duration, timeRef.current + (TICK_MS / 1000) * speed);
       onTime(next);
       if (next >= duration) onPlaying(false);
     }, TICK_MS);
     return () => clearInterval(id);
-  }, [playing, speed, duration, onTime, onPlaying]);
+  }, [hasVideo, playing, speed, duration, onTime, onPlaying]);
 
-  if (!duration) {
+  if (!duration && !recordingUrl) {
     return (
       <div className="v2-player v2-player--empty">
         <LuVideoOff aria-hidden="true" />
@@ -38,13 +60,14 @@ export default function RecordingPlayer({ duration, events, time, playing, speed
     );
   }
 
-  const pct = (time / duration) * 100;
-  const seek = (t) => onTime(Math.min(duration, Math.max(0, t)));
+  const safeDuration = duration || 1;
+  const pct = Math.min(100, (time / safeDuration) * 100);
+  const seek = (t) => onTime(Math.min(safeDuration, Math.max(0, t)));
   const current = [...events].reverse().find((e) => e.offset_seconds <= time && time - e.offset_seconds < 6);
 
   const onTrackClick = (e) => {
     const rect = trackRef.current.getBoundingClientRect();
-    seek(((e.clientX - rect.left) / rect.width) * duration);
+    seek(((e.clientX - rect.left) / rect.width) * safeDuration);
   };
 
   const onKeyDown = (e) => {
@@ -61,8 +84,31 @@ export default function RecordingPlayer({ duration, events, time, playing, speed
   return (
     <div className="v2-player" tabIndex={0} onKeyDown={onKeyDown} aria-label="Screen recording player. Space to play or pause, arrows to skip 10 seconds.">
       <div className="v2-player__screen" onClick={() => onPlaying(!playing)}>
-        <ScreenFeed large />
-        <span className="v2-player__mock">Recording preview (mock)</span>
+        {hasVideo ? (
+          <video
+            ref={videoRef}
+            className="v2-player__video"
+            src={recordingUrl}
+            preload="metadata"
+            playsInline
+            onTimeUpdate={(e) => onTime(e.currentTarget.currentTime)}
+            onEnded={() => onPlaying(false)}
+            onLoadedMetadata={(e) => {
+              const d = e.currentTarget.duration;
+              if (Number.isFinite(d) && d > 0) setMetaDuration(d);
+              e.currentTarget.playbackRate = speed;
+            }}
+            onError={() => {
+              setVideoError(true);
+              onPlaying(false);
+            }}
+          />
+        ) : (
+          <>
+            <ScreenFeed large />
+            <span className="v2-player__mock">{recordingUrl ? "Couldn't load the recording" : 'Recording preview'}</span>
+          </>
+        )}
         {current && (
           <span key={current.id} className={`v2-player__event v2-player__event--${alertInfo(current.type).severity}`}>
             {alertInfo(current.type).label}
@@ -83,7 +129,7 @@ export default function RecordingPlayer({ duration, events, time, playing, speed
                 key={e.id}
                 type="button"
                 className={`v2-player__marker v2-player__marker--${info.severity}`}
-                style={{ left: `${(e.offset_seconds / duration) * 100}%` }}
+                style={{ left: `${Math.min(100, (e.offset_seconds / safeDuration) * 100)}%` }}
                 title={`${formatDuration(e.offset_seconds)} · ${info.label}`}
                 aria-label={`Jump to ${info.label} at ${formatDuration(e.offset_seconds)}`}
                 onClick={(ev) => {
@@ -110,8 +156,13 @@ export default function RecordingPlayer({ duration, events, time, playing, speed
           <LuRotateCw />
         </button>
         <span className="v2-player__time">
-          {formatDuration(time)} / {formatDuration(duration)}
+          {formatDuration(time)} / {formatDuration(duration || 0)}
         </span>
+        {recordingUrl && (
+          <a className="v2-player__speed" href={downloadUrl(recordingUrl)} target="_blank" rel="noreferrer" aria-label="Download recording">
+            <LuDownload aria-hidden="true" /> Download
+          </a>
+        )}
         <button
           type="button"
           className="v2-player__speed"

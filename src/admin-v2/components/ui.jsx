@@ -56,6 +56,8 @@ export function SelectPill({ value, options, onChange, label }) {
 }
 
 export function Change({ value }) {
+  // No baseline to compare with (e.g. nothing 30 days ago): show nothing.
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return null;
   const up = value >= 0;
   const Icon = up ? LuTrendingUp : LuTrendingDown;
   return (
@@ -106,4 +108,18 @@ export function ProgressRing({ size = 92, stroke = 7, value = 0, trackColor, col
 
 export function Skeleton({ height = 16, width = '100%', style }) {
   return <div className="v2-skeleton" style={{ height, width, ...style }} aria-hidden="true" />;
+}
+
+/** Shown instead of a skeleton when a data load failed. */
+export function ErrorState({ error, onRetry, compact = false, style }) {
+  return (
+    <div className={`v2-error-state ${compact ? 'v2-error-state--compact' : ''}`} role="alert" style={style}>
+      <span>{error?.message || "Couldn't load this."}</span>
+      {onRetry && (
+        <button type="button" className="v2-error-state__retry" onClick={() => onRetry()}>
+          Retry
+        </button>
+      )}
+    </div>
+  );
 }

@@ -4,6 +4,8 @@ import { useElementWidth } from '../../components/useElementWidth';
 
 const H = 260;
 const PAD = { top: 20, right: 40, bottom: 34, left: 36 };
+const MAX_EXAMS = 12; // more labels than this don't fit on the x axis
+const scoreOf = (a) => a.score ?? 0;
 
 function smoothPath(pts) {
   if (pts.length < 2) return pts.length ? `M${pts[0].x},${pts[0].y}` : '';
@@ -18,10 +20,11 @@ function smoothPath(pts) {
   return d;
 }
 
-/** Score line (left axis, %) over flag bars (right axis, count) per exam. */
-export default function ScoreIntegrityChart({ attempts }) {
+/** Score line (left axis, %) over flag bars (right axis, count) per exam, for the latest exams. */
+export default function ScoreIntegrityChart({ attempts: allAttempts }) {
+  const attempts = allAttempts.slice(-MAX_EXAMS);
   const [ref, width] = useElementWidth();
-  const [active, setActive] = useState(() => {
+  const [picked, setActive] = useState(() => {
     // Start on the exam with the most flags: the one a reviewer should look at.
     let best = 0;
     attempts.forEach((a, i) => {
@@ -29,6 +32,7 @@ export default function ScoreIntegrityChart({ attempts }) {
     });
     return best;
   });
+  const active = Math.min(picked, Math.max(0, attempts.length - 1));
 
   const plotW = Math.max(0, width - PAD.left - PAD.right);
   const plotH = H - PAD.top - PAD.bottom;
@@ -37,7 +41,7 @@ export default function ScoreIntegrityChart({ attempts }) {
   const x = (i) => PAD.left + step * i + step / 2;
   const yScore = (v) => PAD.top + plotH * (1 - v / 100);
   const yFlags = (v) => PAD.top + plotH * (1 - v / maxFlags);
-  const pts = attempts.map((a, i) => ({ x: x(i), y: yScore(a.score) }));
+  const pts = attempts.map((a, i) => ({ x: x(i), y: yScore(scoreOf(a)) }));
   const barW = Math.min(36, step * 0.4);
   const a = attempts[active];
 
@@ -46,6 +50,7 @@ export default function ScoreIntegrityChart({ attempts }) {
       <div className="v2-card-head">
         <h2 className="h2">Score vs Integrity by Exam</h2>
         <div className="v2-legend">
+          {allAttempts.length > MAX_EXAMS && <span className="v2-side-meta">Last {MAX_EXAMS} exams</span>}
           <span className="v2-legend__item">
             <span className="v2-legend__swatch v2-legend__swatch--ring" /> Score
           </span>
@@ -56,7 +61,8 @@ export default function ScoreIntegrityChart({ attempts }) {
       </div>
 
       <div ref={ref} className="v2-score-chart__plot">
-        {width > 0 && (
+        {attempts.length === 0 && <p className="v2-profile-empty">No finished exams yet.</p>}
+        {width > 0 && attempts.length > 0 && (
           <>
             <svg width={width} height={H} role="img" aria-label="Score and number of flags for each exam">
               {[0, 25, 50, 75, 100].map((t) => (
@@ -92,7 +98,7 @@ export default function ScoreIntegrityChart({ attempts }) {
               ))}
 
               {/* One marker that glides between exams instead of jumping */}
-              <g className="v2-score-chart__focus" style={{ transform: `translate(${x(active)}px, ${yScore(a.score)}px)` }}>
+              <g className="v2-score-chart__focus" style={{ transform: `translate(${x(active)}px, ${yScore(scoreOf(a))}px)` }}>
                 <circle r="7" fill="var(--color-white)" stroke="var(--color-primary)" strokeWidth="3" />
               </g>
 
@@ -124,11 +130,11 @@ export default function ScoreIntegrityChart({ attempts }) {
 
             <div
               className="v2-score-chart__tip"
-              style={{ transform: `translate(calc(${Math.min(Math.max(x(active), 90), width - 90)}px - 50%), ${Math.max(0, yScore(a.score) - 86)}px)` }}
+              style={{ transform: `translate(calc(${Math.min(Math.max(x(active), 90), width - 90)}px - 50%), ${Math.max(0, yScore(scoreOf(a)) - 86)}px)` }}
             >
               <strong>{a.exam_title}</strong>
               <span>
-                Score {a.score}% · {a.events.length} flags · Integrity {a.integrity_score}
+                Score {a.score === null ? '—' : `${a.score}%`} · {a.events.length} flags · Integrity {a.integrity_score}
               </span>
             </div>
           </>

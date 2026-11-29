@@ -4,7 +4,9 @@ import { Button, IconButton } from '../../components/ui';
 import { formatDuration } from '../../components/useNow';
 import { alertInfo } from '../../utils/alerts';
 import RecordingPlayer from './RecordingPlayer';
-import { REVIEW_LABEL, REVIEW_OPTIONS, integrityTone } from './summary';
+import AnswersPanel from './AnswersPanel';
+import AdminReports from './AdminReports';
+import { RESULT_META, REVIEW_LABEL, REVIEW_OPTIONS, integrityTone } from './summary';
 
 const FILTERS = [
   { value: 'all', label: 'All' },
@@ -31,7 +33,8 @@ export default function AttemptReview({ attempt, onClose, onSaveReview, onDownlo
   const events = [...attempt.events].sort((a, b) => a.offset_seconds - b.offset_seconds);
   const visible = events.filter((e) => filter === 'all' || alertInfo(e.type).category === filter);
   const activeId = [...events].reverse().find((e) => e.offset_seconds <= time)?.id;
-  const hasRecording = Boolean(attempt.recording_duration);
+  const hasRecording = Boolean(attempt.recording_duration || attempt.recording_url);
+  const result = RESULT_META[attempt.result];
 
   const save = () => {
     onSaveReview(attempt.id, { status: verdict, note: note.trim() });
@@ -44,7 +47,9 @@ export default function AttemptReview({ attempt, onClose, onSaveReview, onDownlo
         <div>
           <h2 className="v2-review__title">{attempt.exam_title}</h2>
           <p className="v2-review__meta">
-            {fmtDate(attempt.started_at)} · {attempt.duration_minutes} min · Score <strong>{attempt.score}%</strong> · Integrity{' '}
+            {fmtDate(attempt.started_at)} · {attempt.duration_minutes} min · Score{' '}
+            <strong>{attempt.score === null ? '—' : `${attempt.score}%`}</strong>
+            {result && <span className={`v2-pill v2-pill--${result.tone}`}>{result.label}</span>} · Integrity{' '}
             <span className={`v2-pill v2-pill--${integrityTone(attempt.integrity_score)}`}>{attempt.integrity_score}</span>
           </p>
         </div>
@@ -56,6 +61,7 @@ export default function AttemptReview({ attempt, onClose, onSaveReview, onDownlo
       <div className="v2-review__body">
         <section className="v2-review__main">
           <RecordingPlayer
+            recordingUrl={attempt.recording_url}
             duration={attempt.recording_duration}
             events={events}
             time={time}
@@ -64,6 +70,12 @@ export default function AttemptReview({ attempt, onClose, onSaveReview, onDownlo
             onTime={onTime}
             onPlaying={onPlaying}
             onSpeed={setSpeed}
+          />
+
+          <AdminReports
+            events={events}
+            maxSeconds={attempt.recording_duration || attempt.duration_minutes * 60}
+            onJump={hasRecording ? (s) => setTime(Math.max(0, s - 3)) : undefined}
           />
 
           <div className="v2-review__answers">
@@ -77,12 +89,19 @@ export default function AttemptReview({ attempt, onClose, onSaveReview, onDownlo
               <span>
                 <strong>{attempt.answers.skipped}</strong> skipped
               </span>
+              {attempt.answers.pending > 0 && (
+                <span>
+                  <strong>{attempt.answers.pending}</strong> need marks
+                </span>
+              )}
               <span className="v2-dtable__muted">of {attempt.answers.total} questions</span>
             </div>
             <Button variant="outline" size="sm" onClick={() => onDownload(attempt)} disabled={downloading}>
               <LuFileDown aria-hidden="true" /> {downloading ? 'Preparing…' : 'Answer sheet PDF'}
             </Button>
           </div>
+
+          <AnswersPanel attempt={attempt} />
 
           <div className="v2-review__verdict">
             <h3 className="v2-side-title">Reviewer verdict</h3>

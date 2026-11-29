@@ -682,6 +682,8 @@
 }
 .admin-v2 .v2-status--active .v2-status__dot { background: var(--color-primary); }
 .admin-v2 .v2-status--inactive { color: var(--text-secondary); }
+.admin-v2 .v2-status--pending { color: var(--text-secondary); }
+.admin-v2 .v2-status--pending .v2-status__dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--color-gray-400); }
 
 /* ---- Row menu ---- */
 .admin-v2 .v2-rowmenu {
@@ -1574,4 +1576,56 @@
 
 @media (prefers-reduced-motion: reduce) {
   .admin-v2 .v2-skeleton { animation: none; }
+}
+
+/* ---- Error state (failed data load) ---- */
+.admin-v2 .v2-error-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 24px 16px;
+  border-radius: var(--radius-md);
+  background: var(--color-danger-10);
+  color: var(--color-danger);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: center;
+}
+.admin-v2 .v2-error-state--compact { padding: 12px; }
+.admin-v2 .v2-error-state__retry {
+  border: 1px solid currentColor;
+  background: var(--color-white);
+  color: var(--color-danger);
+  border-radius: var(--radius-full);
+  padding: 4px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.admin-v2 .v2-error-state__retry:hover { background: var(--color-danger); color: var(--color-white); }
+
+/* ---- Invite students modal ---- */
+.admin-v2 .v2-invite__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.admin-v2 .v2-invite__value {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--color-gray-100);
+  border-radius: var(--radius-md);
+  background: var(--color-gray-50);
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-v2 .v2-invite__code {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--color-primary);
 }
