@@ -134,8 +134,8 @@ export function resultStats(rows, now = Date.now()) {
 
 /* ---------- Heatmap ---------- */
 
-/** Start of the bucket (local time) that `t` falls in. */
-function bucketStart(t, period) {
+/** Start of the bucket (local time) that `t` falls in. period: weekly | monthly | yearly */
+export function bucketStart(t, period) {
   const d = new Date(t);
   if (period === 'yearly') return new Date(d.getFullYear(), 0, 1).getTime();
   if (period === 'weekly') {
@@ -159,13 +159,20 @@ function bucketLabel(start, period) {
   return MONTHS[d.getMonth()];
 }
 
+/** The last `count` periods up to now, oldest first: [{ start, label }]. */
+export function lastPeriods(period, now = Date.now(), count = 9) {
+  const starts = [bucketStart(now, period)];
+  while (starts.length < count) starts.unshift(previousBucket(starts[0], period));
+  return starts.map((start) => ({ start, label: bucketLabel(start, period) }));
+}
+
 /**
  * Average score per subject for the last `count` weeks / months / years.
  * Cells without exams are null. Only subjects with an exam in the window are listed.
  */
 export function subjectHeatmap(rows, period = 'monthly', now = Date.now(), count = 9) {
-  const starts = [bucketStart(now, period)];
-  while (starts.length < count) starts.unshift(previousBucket(starts[0], period));
+  const periods = lastPeriods(period, now, count);
+  const starts = periods.map((p) => p.start);
   const index = new Map(starts.map((s, i) => [s, i]));
 
   const subjects = new Map();
@@ -179,7 +186,7 @@ export function subjectHeatmap(rows, period = 'monthly', now = Date.now(), count
   }
 
   return {
-    columns: starts.map((s) => bucketLabel(s, period)),
+    columns: periods.map((p) => p.label),
     rows: [...subjects.values()]
       .sort((a, b) => a.subject.localeCompare(b.subject))
       .map((s) => ({ subject: s.subject, scores: s.cells.map((c) => (c.length ? Math.round(mean(c)) : null)) })),

@@ -3,8 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { LuAudioLines, LuFileText, LuPlus, LuSearch, LuSquarePen, LuPenLine } from 'react-icons/lu';
 import { getUpcomingExams } from '../../data/dashboard';
 import { useData } from '../../data/useData';
-import { Button, Card, IconButton, SelectPill, Skeleton } from '../../components/ui';
+import { Button, Card, ErrorState, IconButton, SelectPill, Skeleton } from '../../components/ui';
 import { ADMIN_V2_BASE } from '../../layout/navItems';
+import { formatWhen } from '../../utils/examStatus';
 
 const RANGES = [
   { value: 'today', label: 'Today' },
@@ -19,26 +20,30 @@ const TYPES = [
 ];
 
 function timeTone({ value, unit }) {
-  if (unit === 'Hours' || value <= 1) return 'danger';
+  if (unit !== 'Days' || value <= 1) return 'danger';
   if (value <= 3) return 'warning';
   return 'success';
 }
+
+/** "1 Day Left", "5 Hours Left" */
+const timeLeftLabel = ({ value, unit }) => `${value} ${value === 1 ? unit.slice(0, -1) : unit} Left`;
 
 export default function UpcomingExams() {
   const navigate = useNavigate();
   const [range, setRange] = useState('today');
   const [type, setType] = useState('mcq');
   const [search, setSearch] = useState('');
-  const { data, loading } = useData(getUpcomingExams, range);
+  const { data, loading, error, refetch } = useData(getUpcomingExams, range);
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (data || []).filter(
       (r) =>
         r.type === type &&
-        (!q || r.exam.toLowerCase().includes(q) || r.subject.toLowerCase().includes(q) || r.className.includes(q)),
+        (!q || r.exam.toLowerCase().includes(q) || r.subject.toLowerCase().includes(q) || r.className.toLowerCase().includes(q)),
     );
   }, [data, type, search]);
+  const openExam = (id) => navigate(`${ADMIN_V2_BASE}/exams/${id}/edit`);
 
   return (
     <Card className="v2-upcoming">
@@ -84,7 +89,9 @@ export default function UpcomingExams() {
       </div>
 
       <div className="v2-table-wrap">
-        {loading ? (
+        {error ? (
+          <ErrorState error={error} onRetry={refetch} />
+        ) : loading ? (
           <Skeleton height={200} />
         ) : (
           <table className="v2-table">
@@ -104,16 +111,14 @@ export default function UpcomingExams() {
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td>{r.exam}</td>
-                  <td>{r.className}</td>
-                  <td>{r.subject}</td>
-                  <td>{r.startTime}</td>
+                  <td>{r.className || '—'}</td>
+                  <td>{r.subject || '—'}</td>
+                  <td>{formatWhen(r.start_at)}</td>
                   <td>{r.duration} Min</td>
-                  <td>{r.candidates}</td>
-                  <td className={`v2-time v2-time--${timeTone(r.timeLeft)}`}>
-                    {r.timeLeft.value} {r.timeLeft.unit} Left
-                  </td>
+                  <td>{r.candidates ?? '—'}</td>
+                  <td className={`v2-time v2-time--${timeTone(r.timeLeft)}`}>{timeLeftLabel(r.timeLeft)}</td>
                   <td>
-                    <IconButton label={`Edit ${r.subject} ${r.exam}`} variant="ghost" size="sm">
+                    <IconButton label={`Edit ${r.exam}`} variant="ghost" size="sm" onClick={() => openExam(r.id)}>
                       <LuSquarePen />
                     </IconButton>
                   </td>
@@ -122,7 +127,7 @@ export default function UpcomingExams() {
               {rows.length === 0 && (
                 <tr>
                   <td colSpan={8} className="v2-table__empty">
-                    No upcoming exams match your filters.
+                    {(data || []).length ? 'No upcoming exams match your filters.' : 'No exams scheduled in this period.'}
                   </td>
                 </tr>
               )}

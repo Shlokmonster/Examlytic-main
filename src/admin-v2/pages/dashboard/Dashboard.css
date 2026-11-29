@@ -47,16 +47,6 @@
   flex-wrap: wrap;
 }
 
-.admin-v2 .v2-theme-toggle {
-  display: inline-flex;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  border-radius: var(--radius-full);
-  background: var(--bg-muted);
-}
-
-.admin-v2 .v2-dash-header__invite svg { width: 20px; height: 20px; }
-
 /* ================= Attendance chart ================= */
 .admin-v2 .v2-attendance {
   flex: 1;
@@ -561,3 +551,11 @@
   .admin-v2 .v2-live-card,
   .admin-v2 .v2-chart__tooltip { transition: none; }
 }
+
+/* Real-data states */
+.admin-v2 .v2-dash-empty {
+  margin: var(--space-4) 0 0;
+  font-size: var(--fs-body-2);
+  color: var(--text-secondary);
+}
+.admin-v2 .v2-results__change.is-down { color: var(--color-danger); }

@@ -1,111 +1,78 @@
 /**
- * Admin v2 dashboard data layer.
+ * Admin v2 Dashboard data layer.
  *
- * Components only call these async functions. Right now they return mock
- * data. Later each function body gets replaced with real Supabase queries
- * (see the old src/Pages/AdminDashboard.jsx) without touching the components.
+ * No queries of its own: every widget is computed (./mappers/dashboard) from
+ * the cached lists the other pages already load, so the numbers always match
+ * Exams, Students, Results and the Review Queue.
+ *  - exams      listExams           (admin_list_exams_v1)
+ *  - students   getStudentStats     (Students page stat cards)
+ *  - results    listResultRows      (admin_result_rows_v1)
+ *  - questions  listQuestionStats   (admin_question_stats_v1)
+ *  - reviews    listReviewCases     (admin_review_cases_v1)
+ *  - access     getExamAccess       (assigned exams' candidates)
  */
+import { listExams } from './exams';
+import { getStudentStats, listStudents } from './students';
+import { listQuestionStats, listResultRows } from './results';
+import { listReviewCases } from './reviews';
+import { getExamAccess } from './examAccess';
+import { defineQuery, fetchCached } from './useData';
+import { accessPreview } from './mappers/students';
+import {
+  attendanceVsPass,
+  cheatingConfirmed,
+  dashboardStats,
+  questionInsights,
+  resultOverview,
+  upcomingExams,
+} from './mappers/dashboard';
 
-export const USE_MOCKS = true;
+const TAGS = ['exams', 'attempts', 'results', 'students', 'reviews'];
+const allRows = () => fetchCached(listResultRows, null);
 
-const delay = (ms = 250) => new Promise((resolve) => setTimeout(resolve, ms));
+export const getDashboardStats = defineQuery(
+  async function getDashboardStats() {
+    const [exams, studentStats, rows] = await Promise.all([fetchCached(listExams), fetchCached(getStudentStats), allRows()]);
+    return dashboardStats(exams, studentStats, rows);
+  },
+  { tags: TAGS },
+);
 
-export async function getDashboardStats() {
-  await delay();
-  return {
-    ongoingExams: 3,
-    overallEnroll: { candidates: 127, changePct: 7.2 },
-    overallPassRate: { passedPct: 73, changePct: -4.8 },
-  };
-}
+export const getAttendanceVsPass = defineQuery(
+  async function getAttendanceVsPass(period = 'monthly') {
+    return attendanceVsPass(await allRows(), period);
+  },
+  { tags: TAGS },
+);
 
-export async function getAttendanceVsPass(/* period = 'monthly' */) {
-  await delay();
-  return {
-    avgPassingRate: 69,
-    months: [
-      { label: 'Jan', attended: 140, passed: 105 },
-      { label: 'Feb', attended: 205, passed: 125 },
-      { label: 'Mar', attended: 140, passed: 115 },
-      { label: 'Apr', attended: 135, passed: 105 },
-      { label: 'May', attended: 330, passed: 165 },
-      { label: 'Jun', attended: 395, passed: 215 },
-      { label: 'Jul', attended: 440, passed: 290 },
-      { label: 'Aug', attended: 253, passed: 198 },
-      { label: 'Sep', attended: 175, passed: 125 },
-      { label: 'Oct', attended: 160, passed: 105 },
-      { label: 'Nov', attended: 225, passed: 160 },
-      { label: 'Dec', attended: 270, passed: 160 },
-    ],
-  };
-}
+export const getInsights = defineQuery(
+  async function getInsights() {
+    const [stats, cases] = await Promise.all([fetchCached(listQuestionStats, null), fetchCached(listReviewCases)]);
+    return { questions: questionInsights(stats), proctoring: { cheatingDetected: cheatingConfirmed(cases) } };
+  },
+  { tags: TAGS },
+);
 
-export async function getLiveExams() {
-  await delay();
-  return [
-    {
-      id: 'live-1',
-      title: 'Physics - Class 10 Final Test.',
-      subject: 'physics',
-      startTime: '9.00 AM',
-      endTime: '1.00 PM',
-      students: 120,
-      minutesLeft: 43,
-      totalMinutes: 240,
-    },
-    {
-      id: 'live-2',
-      title: 'Chemistry - Class 9 Final Test.',
-      subject: 'chemistry',
-      startTime: '9.00 AM',
-      endTime: '1.00 PM',
-      students: 120,
-      minutesLeft: 83,
-      totalMinutes: 240,
-    },
-    {
-      id: 'live-3',
-      title: 'Math - Class 8 Unit Test.',
-      subject: 'math',
-      startTime: '10.00 AM',
-      endTime: '12.00 PM',
-      students: 96,
-      minutesLeft: 25,
-      totalMinutes: 120,
-    },
-  ];
-}
+/** Upcoming exams with candidates: everyone for open exams, the "Who can join" list for assigned ones. */
+export const getUpcomingExams = defineQuery(
+  async function getUpcomingExams(range = 'today') {
+    const [exams, students] = await Promise.all([fetchCached(listExams), fetchCached(listStudents)]);
+    const list = upcomingExams(exams, range);
+    const candidates = new Map();
+    await Promise.all(
+      list.map(async (row) => {
+        const access = await fetchCached(getExamAccess, row.id);
+        candidates.set(row.id, access?.mode === 'assigned' ? accessPreview(access, students).count : students.length);
+      }),
+    );
+    return list.map((row) => ({ ...row, candidates: candidates.get(row.id) ?? null }));
+  },
+  { tags: [...TAGS, 'exam-access'] },
+);
 
-export async function getInsights() {
-  await delay();
-  return {
-    questions: { mostSkipped: 3, mostSkippedSubject: 'Math', skipRate: 71, skipRateChange: 3.7 },
-    proctoring: { cheatingDetected: 7 },
-  };
-}
-
-export async function getUpcomingExams(/* { type, search, range } */) {
-  await delay();
-  return [
-    { id: 'u1', type: 'mcq', exam: 'Midterm', className: '10', subject: 'Physics', startTime: '10.00 am', duration: 120, candidates: 65, timeLeft: { value: 1, unit: 'Days' } },
-    { id: 'u2', type: 'mcq', exam: 'Midterm', className: '08', subject: 'Math', startTime: '10.00 am', duration: 120, candidates: 65, timeLeft: { value: 3, unit: 'Days' } },
-    { id: 'u3', type: 'mcq', exam: 'Midterm', className: '08', subject: 'English', startTime: '10.00 am', duration: 120, candidates: 65, timeLeft: { value: 5, unit: 'Days' } },
-    { id: 'u4', type: 'mcq', exam: 'Midterm', className: '08', subject: 'Bangla', startTime: '10.00 am', duration: 120, candidates: 65, timeLeft: { value: 2, unit: 'Days' } },
-    { id: 'u5', type: 'mcq', exam: 'Midterm', className: '09', subject: 'Chemistry', startTime: '10.00 am', duration: 120, candidates: 65, timeLeft: { value: 5, unit: 'Hours' } },
-    { id: 'u6', type: 'written', exam: 'Final', className: '10', subject: 'History', startTime: '11.00 am', duration: 90, candidates: 58, timeLeft: { value: 4, unit: 'Days' } },
-    { id: 'u7', type: 'written', exam: 'Midterm', className: '09', subject: 'Biology', startTime: '09.30 am', duration: 120, candidates: 61, timeLeft: { value: 6, unit: 'Days' } },
-    { id: 'u8', type: 'viva', exam: 'Oral', className: '10', subject: 'English', startTime: '02.00 pm', duration: 30, candidates: 40, timeLeft: { value: 2, unit: 'Days' } },
-  ];
-}
-
-export async function getResultOverview() {
-  await delay();
-  return {
-    averageCgpa: 4.65,
-    cgpaChange: 4.7,
-    totalStudents: 231,
-    top: { pct: 35, students: 65 },
-    average: { pct: 45, students: 147 },
-    fail: { pct: 20, students: 19 },
-  };
-}
+export const getResultOverview = defineQuery(
+  async function getResultOverview() {
+    return resultOverview(await allRows());
+  },
+  { tags: TAGS },
+);

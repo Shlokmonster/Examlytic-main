@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { getAttendanceVsPass } from '../../data/dashboard';
+import { niceMax } from '../../data/mappers/dashboard';
 import { useData } from '../../data/useData';
-import { Card, SelectPill, Skeleton } from '../../components/ui';
+import { Card, ErrorState, SelectPill, Skeleton } from '../../components/ui';
 import { useElementWidth } from '../../components/useElementWidth';
 
 const PERIODS = [
@@ -12,8 +13,6 @@ const PERIODS = [
 
 const CHART_H = 300;
 const PAD = { top: 12, right: 8, bottom: 34, left: 40 };
-const Y_MAX = 500;
-const Y_TICKS = [0, 100, 200, 300, 400, 500];
 const BAR_W = 11;
 
 /** Smooth curve through points (Catmull-Rom converted to cubic Bézier). */
@@ -36,13 +35,16 @@ function smoothPath(pts) {
 
 function Chart({ months }) {
   const [ref, width] = useElementWidth();
-  const [active, setActive] = useState(Math.min(7, months.length - 1));
+  // Start on the latest period; the y axis scales to the busiest one.
+  const [active, setActive] = useState(months.length - 1);
+  const yMax = niceMax(Math.max(0, ...months.map((m) => m.attended)));
+  const yTicks = [0, 1, 2, 3, 4, 5].map((i) => Math.round((yMax * i) / 5));
 
   const plotW = Math.max(0, width - PAD.left - PAD.right);
   const plotH = CHART_H - PAD.top - PAD.bottom;
   const step = months.length ? plotW / months.length : 0;
   const x = (i) => PAD.left + step * i + step / 2;
-  const y = (v) => PAD.top + plotH * (1 - Math.min(v, Y_MAX) / Y_MAX);
+  const y = (v) => PAD.top + plotH * (1 - Math.min(v, yMax) / yMax);
   const points = months.map((m, i) => ({ x: x(i), y: y(m.passed) }));
   const current = months[active];
 
@@ -52,7 +54,7 @@ function Chart({ months }) {
   return (
     <div ref={ref} className="v2-chart">
       {width > 0 && (
-        <svg width={width} height={CHART_H} role="img" aria-label="Monthly attendance and passed students">
+        <svg width={width} height={CHART_H} role="img" aria-label="Finished and passed attempts per period">
           <defs>
             <linearGradient id="v2-bar-grad" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="var(--color-primary)" stopOpacity="0.22" />
@@ -60,7 +62,7 @@ function Chart({ months }) {
             </linearGradient>
           </defs>
 
-          {Y_TICKS.map((t) => (
+          {yTicks.map((t) => (
             <g key={t}>
               <line
                 x1={PAD.left}
@@ -157,7 +159,7 @@ function Chart({ months }) {
 
 export default function AttendanceChart() {
   const [period, setPeriod] = useState('monthly');
-  const { data, loading } = useData(getAttendanceVsPass, period);
+  const { data, loading, error, refetch } = useData(getAttendanceVsPass, period);
 
   return (
     <Card className="v2-attendance">
@@ -168,7 +170,8 @@ export default function AttendanceChart() {
 
       <div className="v2-attendance__meta">
         <p className="v2-attendance__avg">
-          AVG Passing Rate <span className="v2-attendance__avg-num">{data ? `${data.avgPassingRate}%` : '—'}</span>
+          AVG Passing Rate{' '}
+          <span className="v2-attendance__avg-num">{data?.avgPassingRate != null ? `${data.avgPassingRate}%` : '—'}</span>
         </p>
         <div className="v2-legend">
           <span className="v2-legend__item">
@@ -180,7 +183,14 @@ export default function AttendanceChart() {
         </div>
       </div>
 
-      {loading || !data ? <Skeleton height={CHART_H} /> : <Chart months={data.months} />}
+      {error ? (
+        <ErrorState error={error} onRetry={refetch} />
+      ) : loading || !data ? (
+        <Skeleton height={CHART_H} />
+      ) : (
+        // Remount per period so the highlighted bar starts on the latest one.
+        <Chart key={period} months={data.months} />
+      )}
     </Card>
   );
 }

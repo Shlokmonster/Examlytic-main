@@ -1,7 +1,9 @@
-import { LuArrowUpRight, LuTrendingUp } from 'react-icons/lu';
+import { useNavigate } from 'react-router-dom';
+import { LuArrowUpRight, LuTrendingDown, LuTrendingUp } from 'react-icons/lu';
 import { getResultOverview } from '../../data/dashboard';
 import { useData } from '../../data/useData';
-import { Card, IconButton, Skeleton } from '../../components/ui';
+import { Card, ErrorState, IconButton, Skeleton } from '../../components/ui';
+import { ADMIN_V2_BASE } from '../../layout/navItems';
 
 const TICKS = 64;
 const SIZE = 196;
@@ -66,39 +68,53 @@ function LegendRow({ tone, label, pct, students }) {
   );
 }
 
+/**
+ * Students by their average score: Top (80%+), Average, Fail (below the pass
+ * mark of their exams, or 40% when none has one). See resultOverview().
+ */
 export default function ResultOverview() {
-  const { data, loading } = useData(getResultOverview);
+  const navigate = useNavigate();
+  const { data, loading, error, refetch } = useData(getResultOverview);
+  const change = data?.averageChange;
+
+  let body;
+  if (error) body = <ErrorState error={error} onRetry={refetch} />;
+  else if (loading) body = <Skeleton height={220} />;
+  else if (!data) body = <p className="v2-dash-empty">Results appear once students finish exams.</p>;
+  else {
+    body = (
+      <>
+        <p className="v2-results__cgpa">
+          Average Score : <span className="v2-results__cgpa-num">{data.averageScore}%</span>
+          {change !== null && (
+            <span className={`v2-results__change ${change < 0 ? 'is-down' : ''}`}>
+              {change > 0 ? '+' : ''}
+              {change}% {change < 0 ? <LuTrendingDown aria-hidden="true" /> : <LuTrendingUp aria-hidden="true" />}
+            </span>
+          )}
+        </p>
+
+        <div className="v2-results__body">
+          <TickGauge top={data.top.pct} average={data.average.pct} total={data.totalStudents} />
+          <ul className="v2-result-legend">
+            <LegendRow tone="primary" label="Top Result" pct={data.top.pct} students={data.top.students} />
+            <LegendRow tone="warning" label="Average Result" pct={data.average.pct} students={data.average.students} />
+            <LegendRow tone="danger" label="Fail" pct={data.fail.pct} students={data.fail.students} />
+          </ul>
+        </div>
+      </>
+    );
+  }
 
   return (
     <Card className="v2-results">
       <div className="v2-card-head">
         <h2 className="h2">Result Overview</h2>
-        <IconButton label="Open results">
+        <IconButton label="Open Results & Analytics" onClick={() => navigate(`${ADMIN_V2_BASE}/results`)}>
           <LuArrowUpRight />
         </IconButton>
       </div>
-
-      {loading || !data ? (
-        <Skeleton height={220} />
-      ) : (
-        <>
-          <p className="v2-results__cgpa">
-            Average CGPA : <span className="v2-results__cgpa-num">{data.averageCgpa}</span>
-            <span className="v2-results__change">
-              +{data.cgpaChange}% <LuTrendingUp aria-hidden="true" />
-            </span>
-          </p>
-
-          <div className="v2-results__body">
-            <TickGauge top={data.top.pct} average={data.average.pct} total={data.totalStudents} />
-            <ul className="v2-result-legend">
-              <LegendRow tone="primary" label="Top Result" pct={data.top.pct} students={data.top.students} />
-              <LegendRow tone="warning" label="Average Result" pct={data.average.pct} students={data.average.students} />
-              <LegendRow tone="danger" label="Fail" pct={data.fail.pct} students={data.fail.students} />
-            </ul>
-          </div>
-        </>
-      )}
+      {body}
     </Card>
   );
 }
