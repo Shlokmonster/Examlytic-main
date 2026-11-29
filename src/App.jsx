@@ -1,4 +1,5 @@
 import { Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
+import { ToastContainer } from "react-toastify";
 import { useAuth } from "./hooks/useAuth";
 
 // Pages
@@ -182,6 +183,8 @@ function App() {
         }
       />
     </Routes>
+    {/* Pop-up messages for the student pages (toast() in ExamAttempt / ExamStatusCheck). The admin has its own. */}
+    <ToastContainer position="top-right" newestOnTop theme="colored" />
     </ExamActivityProvider>
   );
 }
