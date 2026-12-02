@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import supabase from "../SupabaseClient";
 import Loader from "../Components/common/Loader";
+import BrandMark from "../Components/common/BrandMark";
 import { useAuth } from "../hooks/useAuth";
 
 function Login() {
@@ -24,7 +25,8 @@ function Login() {
                     redirectTo: window.location.origin,
                     queryParams: {
                         access_type: "offline",
-                        prompt: "consent",
+                        // select_account: always show the account picker, so "Switch account" works
+                        prompt: "select_account consent",
                         scope: "email profile",
                     },
                 },
@@ -44,11 +46,7 @@ function Login() {
             {/* Top Navigation Bar matching Diagnostics.jsx */}
             <header className="diagnostics-nav">
                 <div className="nav-container">
-                    <div className="brand-logo">
-                        <span className="brand-passed">Examlytic</span>
-                        <span className="brand-divider">|</span>
-                        <span className="brand-subtext">SECURE PORTAL</span>
-                    </div>
+                    <BrandMark fallback="SECURE PORTAL" />
                 </div>
             </header>
 

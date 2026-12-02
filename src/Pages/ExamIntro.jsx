@@ -32,6 +32,9 @@ export default function ExamIntro() {
   const [startingExam, setStartingExam] = useState(false);
   const [_userProfile, setUserProfile] = useState(null);
   const [showTechModal, setShowTechModal] = useState(false);
+  // Each student gets one attempt. If it's already submitted, say so here
+  // instead of letting "Enter Exam Room" silently bounce to the done page.
+  const [submittedAt, setSubmittedAt] = useState(null);
 
   useEffect(() => {
     const fetchUserProfile = async () => {
@@ -48,13 +51,26 @@ export default function ExamIntro() {
             user_name: user.email.split('@')[0],
             email: user.email
           });
+
+          if (id && userData?.role !== 'admin') {
+            const { data: done } = await supabase
+              .from('exam_attempts')
+              .select('submitted_at, completed_at')
+              .eq('exam_id', id)
+              .eq('student_id', user.id)
+              .or('submitted_at.not.is.null,completed_at.not.is.null,status.eq.completed')
+              .order('created_at', { ascending: false })
+              .limit(1)
+              .maybeSingle();
+            if (done) setSubmittedAt(done.submitted_at || done.completed_at || new Date().toISOString());
+          }
         }
       } catch (err) {
         console.error("Error fetching user profile:", err);
       }
     };
     fetchUserProfile();
-  }, []);
+  }, [id]);
 
   const handleStart = () => {
     setStartingExam(true);
@@ -77,7 +93,7 @@ export default function ExamIntro() {
   }
 
   const instructorName = exam.instructor_name || 'Dr. Aris Thorne';
-  const totalQuestions = exam.questions?.length || 40;
+  const totalQuestions = exam.question_count ?? exam.questions?.length ?? 0;
 
   // Issue #4: never surface the embedded `---CONFIG---` payload to candidates.
   const displayInstructions = getDisplayInstructions(exam.instructions);
@@ -95,7 +111,7 @@ export default function ExamIntro() {
           <span className="breadcrumb-divider">&gt;</span>
           <span>{exam.subject || 'Computer Science'}</span>
           <span className="breadcrumb-divider">&gt;</span>
-          <span className="breadcrumb-active">{exam.id ? exam.id.slice(0, 5).toUpperCase() : 'CS402'}</span>
+          <span className="breadcrumb-active">{exam.code || (exam.id ? exam.id.slice(0, 5).toUpperCase() : '')}</span>
         </div>
 
         {/* Title Section */}
@@ -242,7 +258,20 @@ export default function ExamIntro() {
             View Technical Requirements
           </button>
           
-          {startingExam ? (
+          {submittedAt ? (
+            <>
+              <span style={{ fontSize: 14, color: '#475569', alignSelf: 'center' }}>
+                You already submitted this exam on {new Date(submittedAt).toLocaleString()}.
+              </span>
+              <button
+                className="btn-enter-room active"
+                onClick={() => navigate(`/exam/${id}/done`, { state: { examId: id, alreadySubmitted: true } })}
+              >
+                View submission
+                <FaArrowRight className="arrow-icon" />
+              </button>
+            </>
+          ) : startingExam ? (
             <button className="btn-enter-room active loading-btn" disabled>
               <FaSpinner className="spin mr-2" />
               Entering Room...

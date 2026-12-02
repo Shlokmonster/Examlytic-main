@@ -45,7 +45,7 @@ export function normalizeExamLog(row, deliveredBy = "realtime") {
     timestamp: createdAt,
     isFlag: false,
     deliveredBy,
-    // UI-compat fields used by the existing AdminDashboard / LiveMonitoring JSX
+    // Row-shaped aliases (user_id / student_id / …) kept for older consumers
     user_id: row.student_id ?? null,
     student_id: row.student_id ?? null,
     exam_attempt_id: row.exam_attempt_id ?? null,

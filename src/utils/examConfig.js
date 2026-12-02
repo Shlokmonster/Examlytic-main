@@ -1,7 +1,7 @@
 /**
  * Issue #4 (Phase 2) — exam configuration embedded in `exams.instructions`.
  *
- * Both exam-creation flows (AdminDashboard and CreateExam) append the
+ * The Exam Builder (src/admin-v2/data/examBuilder.js) appends the
  * machine-readable configuration to the human-readable instructions behind a
  * marker:
  *

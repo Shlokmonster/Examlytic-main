@@ -1,0 +1,293 @@
+/* ================= Students page layout ================= */
+.admin-v2 .v2-students-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.admin-v2 .v2-students-page .v2-card { padding: var(--space-6); }
+.admin-v2 .v2-students-page .v2-stat { padding: var(--space-4) var(--space-5) var(--space-5); }
+.admin-v2 .v2-students-page .v2-page-header { padding: var(--space-5) var(--space-6); }
+.admin-v2 .v2-students-page .v2-page-header .v2-btn svg { width: 18px; height: 18px; }
+
+/* Same proportions as the Exams page: main 72% / side 28% */
+.admin-v2 .v2-students-page__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2.55fr) minmax(300px, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.admin-v2 .v2-students-page__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* ================= Students table card ================= */
+.admin-v2 .v2-students { min-width: 0; }
+
+.admin-v2 .v2-students__filters {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.admin-v2 .v2-students__toolbar {
+  display: flex;
+  align-items: center;
+  margin-top: var(--space-5);
+  overflow-x: auto;
+}
+.admin-v2 .v2-students__toolbar .v2-tabs { flex: none; }
+
+.admin-v2 .v2-students__wrap { margin-top: var(--space-4); overflow-x: auto; }
+
+/* Fixed columns so every row lines up; the Student column takes the rest.
+   Below the min width the table scrolls inside the card (row menus open in a
+   portal, so they are never clipped). */
+.admin-v2 .v2-students__table { table-layout: fixed; min-width: 760px; }
+.admin-v2 .v2-students__col-check { width: 40px; }
+.admin-v2 .v2-students__col-class { width: 150px; }
+.admin-v2 .v2-students__col-exams { width: 64px; }
+.admin-v2 .v2-students__col-score { width: 120px; }
+.admin-v2 .v2-students__col-integrity { width: 84px; }
+.admin-v2 .v2-students__col-status { width: 128px; }
+.admin-v2 .v2-students__col-actions { width: 48px; }
+.admin-v2 .v2-students__table td { overflow: hidden; text-overflow: ellipsis; }
+.admin-v2 .v2-students__table td.v2-dtable__actions { overflow: visible; }
+
+/* Two-line cells: class over roll number, status over last active. */
+.admin-v2 .v2-students__stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+/* Compact badge; inline-block (not flex) so a long class name ends in "…". */
+.admin-v2 .v2-students__class {
+  display: inline-block;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 var(--space-2);
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-v2 .v2-students__sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.admin-v2 .v2-students__bulk { flex-wrap: wrap; justify-content: flex-end; }
+
+/* ================= Integrity overview ================= */
+.admin-v2 .v2-integrity__body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  margin-top: var(--space-5);
+  flex-wrap: wrap;
+}
+
+.admin-v2 .v2-integrity__ring { position: relative; flex: none; }
+
+.admin-v2 .v2-integrity__center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.admin-v2 .v2-integrity__center-num {
+  font-size: var(--fs-h2);
+  font-weight: var(--fw-medium);
+  letter-spacing: var(--ls-heading);
+  line-height: 1.1;
+}
+.admin-v2 .v2-integrity__center-label {
+  font-size: var(--fs-body-3);
+  font-weight: var(--fw-regular);
+  color: var(--text-secondary);
+}
+
+.admin-v2 .v2-integrity__legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  flex: 1;
+  min-width: 110px;
+}
+
+.admin-v2 .v2-integrity__legend li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: var(--space-3);
+  border-left: 4px solid var(--band-color);
+}
+
+.admin-v2 .v2-integrity__legend-label {
+  font-size: var(--fs-body-2);
+  font-weight: var(--fw-medium);
+}
+
+.admin-v2 .v2-integrity__legend-stats {
+  font-size: var(--fs-body-3);
+  font-weight: var(--fw-regular);
+  color: var(--text-secondary);
+}
+.admin-v2 .v2-integrity__legend-stats strong {
+  color: var(--color-black);
+  font-weight: var(--fw-semibold);
+}
+
+/* ================= Top performers ================= */
+.admin-v2 .v2-performers__list {
+  list-style: none;
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.admin-v2 .v2-performers__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  margin: 0 calc(var(--space-2) * -1);
+  border-radius: var(--radius-md);
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+.admin-v2 .v2-performers__item:hover { background: var(--bg-muted); }
+.admin-v2 .v2-performers__item:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 0; }
+
+.admin-v2 .v2-performers__rank {
+  width: 22px;
+  flex: none;
+  font-size: var(--fs-body-3);
+  font-weight: var(--fw-semibold);
+  color: var(--text-secondary);
+  text-align: center;
+}
+.admin-v2 .v2-performers__rank.is-first { color: var(--color-primary); }
+
+.admin-v2 .v2-performers__score {
+  margin-left: auto;
+  font-size: var(--fs-body-2);
+  font-weight: var(--fw-semibold);
+  color: var(--color-primary);
+}
+
+/* ================= Responsive ================= */
+@media (min-width: 1600px) {
+  .admin-v2 .v2-students-page,
+  .admin-v2 .v2-students-page__grid,
+  .admin-v2 .v2-students-page__side,
+  .admin-v2 .v2-students-page .v2-stats { gap: var(--space-5); }
+}
+
+@media (max-width: 1279px) {
+  .admin-v2 .v2-students-page__grid { grid-template-columns: minmax(0, 1fr); }
+  .admin-v2 .v2-students-page__side {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-v2 .v2-violations__fill,
+  .admin-v2 .v2-performers__item { transition: none; }
+}
+
+.admin-v2 .v2-students__side-empty {
+  margin: var(--space-4) 0 0;
+  font-size: var(--fs-body-3);
+  color: var(--text-secondary);
+}
+
+/* ---- Class & roll number dialogs ---- */
+.admin-v2 .v2-roster-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.admin-v2 .v2-roster-form .v2-field__hint { margin-left: 0; font-size: var(--fs-body-3); }
+.admin-v2 .v2-roster-form__warn { color: var(--color-black); }
+
+/* ---- CSV import ---- */
+.admin-v2 .v2-import__drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-6) var(--space-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-muted);
+  color: var(--color-black);
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+.admin-v2 .v2-import__drop svg { width: 24px; height: 24px; color: var(--color-primary); }
+.admin-v2 .v2-import__drop:hover,
+.admin-v2 .v2-import__drop.is-dragging { border-color: var(--color-primary); background: var(--color-primary-10); }
+.admin-v2 .v2-import__drop:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.admin-v2 .v2-import__drop .v2-field__hint { margin-left: 0; font-size: var(--fs-body-3); }
+.admin-v2 .v2-import__drop-title {
+  font-size: var(--fs-body-2);
+  font-weight: var(--fw-semibold);
+  overflow-wrap: anywhere;
+}
+.admin-v2 .v2-import__summary,
+.admin-v2 .v2-import__result p {
+  margin: 0;
+  font-size: var(--fs-body-2);
+  color: var(--color-black);
+}
+.admin-v2 .v2-import__result { display: flex; flex-direction: column; gap: var(--space-2); }
+.admin-v2 .v2-import__result .v2-field__hint { margin-left: 0; }
+.admin-v2 .v2-import__problems {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-danger-10);
+}
+.admin-v2 .v2-import__problems .v2-field__hint { margin: var(--space-1) 0 0; }
+.admin-v2 .v2-import__list {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--fs-body-3);
+  color: var(--color-black);
+  max-height: 160px;
+  overflow-y: auto;
+}
+.admin-v2 .v2-import__template { margin-right: auto; }
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-v2 .v2-import__drop { transition: none; }
+}
+.admin-v2 .v2-roster-form__hint { font-size: var(--fs-body-3); color: var(--text-secondary); }
+.admin-v2 .v2-report__time { max-width: 180px; }
+.admin-v2 .v2-roster-form__remove { margin-right: auto; }
+.admin-v2 .v2-roster-form__confirm {
+  flex: 1;
+  align-self: center;
+  font-size: var(--fs-body-3);
+  color: var(--color-black);
+}

@@ -1,10 +1,9 @@
-import { Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
+import { ToastContainer } from "react-toastify";
 import { useAuth } from "./hooks/useAuth";
 
 // Pages
 import Login from "./Pages/Login";
-import AdminDashboard from "./Pages/AdminDashboard";
-import CreateExam from "./Pages/CreateExam";
 import ExamIntro from "./Pages/ExamIntro";
 import ExamAttempt from "./Pages/ExamAttempt";
 import ExamBlocked from "./Pages/ExamBlocked";
@@ -12,10 +11,11 @@ import ExamStatusCheck from "./Components/ExamStatusCheck";
 import Examdone from "./Pages/Examdone";
 import ExamRedirect from "./Pages/ExamRedirect";
 import Examcode from "./Pages/Examcode";
-import LiveMonitoring from "./Components/LiveMonitoring";
 import { ExamActivityProvider } from "./context/ExamActivityProvider";
 import Diagnostics from "./Pages/Diagnostics";
 import Loader from "./Components/common/Loader";
+import AdminV2Routes from "./admin-v2/AdminV2Routes";
+import Landing from "./landing/Landing";
 
 /**
  * Route protection wrapper:
@@ -42,6 +42,18 @@ function ProtectedRoute({ children, requiredRole }) {
   return children;
 }
 
+/** Old Live Monitor links (/admin/monitor/:examId, /monitor/:examId) -> the Live Monitor page. */
+function LiveMonitorRedirect() {
+  const { examId } = useParams();
+  return <Navigate to={`/admin/live-monitor?exam=${encodeURIComponent(examId)}`} replace />;
+}
+
+/** Links from the preview period (/v2/admin/...) -> /admin/... */
+function V2AdminRedirect() {
+  const { pathname, search, hash } = useLocation();
+  return <Navigate to={`${pathname.replace(/^\/v2\/admin/, "/admin")}${search}${hash}`} replace />;
+}
+
 function App() {
   const { user, role, loading } = useAuth();
 
@@ -54,6 +66,9 @@ function App() {
     <Routes>
       {/* Public / Authentication Route */}
       <Route path="/login" element={<Login />} />
+
+      {/* Public landing page. Preview route while it's being built; `/` switches to it at the end. */}
+      <Route path="/landing" element={<Landing />} />
 
       {/* Common Exam Routes (Accessible by authenticated users) */}
       <Route
@@ -112,39 +127,20 @@ function App() {
         }
       />
 
-      {/* Admin Protected Routes */}
+      {/* Admin (the redesigned admin, src/admin-v2) */}
       <Route
-        path="/admin"
+        path="/admin/*"
         element={
           <ProtectedRoute requiredRole="admin">
-            <AdminDashboard />
+            <AdminV2Routes />
           </ProtectedRoute>
         }
       />
-      <Route
-        path="/admin/monitor/:examId"
-        element={
-          <ProtectedRoute requiredRole="admin">
-            <AdminDashboard />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/monitor/:examId"
-        element={
-          <ProtectedRoute requiredRole="admin">
-            <LiveMonitoring />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/create-exam"
-        element={
-          <ProtectedRoute requiredRole="admin">
-            <CreateExam />
-          </ProtectedRoute>
-        }
-      />
+      {/* Old admin links keep working */}
+      <Route path="/admin/monitor/:examId" element={<LiveMonitorRedirect />} />
+      <Route path="/monitor/:examId" element={<LiveMonitorRedirect />} />
+      <Route path="/create-exam" element={<Navigate to="/admin/exams/new" replace />} />
+      <Route path="/v2/admin/*" element={<V2AdminRedirect />} />
 
       {/* Student Protected Routes */}
       <Route
@@ -187,6 +183,8 @@ function App() {
         }
       />
     </Routes>
+    {/* Pop-up messages for the student pages (toast() in ExamAttempt / ExamStatusCheck). The admin has its own. */}
+    <ToastContainer position="top-right" newestOnTop theme="colored" />
     </ExamActivityProvider>
   );
 }

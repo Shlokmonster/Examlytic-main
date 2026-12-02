@@ -6,8 +6,8 @@
  *
  *   ExamActivityProvider
  *        └── useRealtimeExamActivity  (ONE channel)
- *                ├── AdminDashboard
- *                └── LiveMonitoring  (also used standalone at /monitor/:examId)
+ *                ├── admin Live Monitor (alerts rail)
+ *                └── admin notification bell
  *
  * `enabled` is only true for the admin role so student sessions never open an
  * admin channel.

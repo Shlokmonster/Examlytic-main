@@ -101,7 +101,7 @@ WHERE proname IN ('record_student_heartbeat', 'get_student_exam_questions_v1', '
 ```
 
 ### Step 2: Apply the Hardening Migration
-1. Open the migration file: [`supabase/migrations/20261123_exam_security_reliability_hardening.sql`](file:///Users/shlokkadam/Developer/Examlytic-main/supabase/migrations/20261123_exam_security_reliability_hardening.sql).
+1. Open the migration file: [`supabase/migrations/20261123000100_exam_security_reliability_hardening.sql`](file:///Users/shlokkadam/Developer/Examlytic-main/supabase/migrations/20261123000100_exam_security_reliability_hardening.sql).
 2. Copy its entire content.
 3. In the Supabase Dashboard, open **SQL Editor** > **New query**.
 4. Paste the SQL script and click **Run**.
@@ -165,7 +165,8 @@ In your [Netlify Dashboard](https://app.netlify.com/):
 | `VITE_SUPABASE_ANON_KEY` | Your Supabase Anon public key | Supabase Dashboard > Settings > API |
 | `VITE_CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name | Cloudinary Dashboard |
 | `VITE_CLOUDINARY_UPLOUD_PRESET` | Cloudinary unsigned preset | Cloudinary Settings > Upload > Upload Presets |
-| `VITE_GROQ_API_KEY` | Groq AI API Key | Groq Console |
+
+> The Groq key is **not** a Netlify variable. It is a Supabase secret used by the `generate-questions` and `grade-written` Edge Functions: `supabase secrets set GROQ_API_KEY=...`. Remove any old `VITE_GROQ_API_KEY` from Netlify.
 
 ### Step 2: Build & Deployment Settings
 Netlify will automatically detect [`netlify.toml`](file:///Users/shlokkadam/Developer/Examlytic-main/netlify.toml). Verify under **Build & deploy**:

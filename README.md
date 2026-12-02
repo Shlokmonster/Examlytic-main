@@ -224,7 +224,7 @@ graph TD
 │   ├── Components/       # Reusable UI (Navbar, Footer, LiveMonitoring, etc.)
 │   ├── Pages/              # Route-level pages (AdminDashboard, ExamAttempt, Login, etc.)
 │   ├── hooks/                # Custom React hooks (e.g. useAuth)
-│   ├── utils/                 # Helpers (Cloudinary, Groq service)
+│   ├── utils/                 # Helpers (Cloudinary, exam config, LiveKit identity)
 │   ├── assets/                 # Images, Lottie animations
 │   └── SupabaseClient.js       # Supabase client setup
 ├── supabase/functions/            # Supabase Edge Functions
@@ -265,9 +265,9 @@ VITE_CLOUDINARY_UPLOUD_PRESET=your_upload_preset_here
 VITE_SUPABASE_URL=your_supabase_url_here
 VITE_SUPABASE_ANON_KEY=your_supabase_anon_key_here
 
-# Groq API Key
-VITE_GROQ_API_KEY=your_groq_api_key_here
 ```
+
+The Groq key is **not** a browser variable: AI question generation and AI grading run in Supabase Edge Functions (`generate-questions`, `grade-written`). Set it once with `supabase secrets set GROQ_API_KEY=...`.
 
 ### Run locally
 

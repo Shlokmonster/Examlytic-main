@@ -3,7 +3,7 @@ import { Box, TextField } from '@mui/material';
 import { useParams, useNavigate } from "react-router-dom"
 import supabase from "../SupabaseClient"
 import Navbar from "../Components/common/Navbar"
-import { Room } from 'livekit-client';
+import { Room, Track } from 'livekit-client';
 import { FaVideo, FaVideoSlash, FaDesktop, FaExclamationTriangle, FaUser, FaFlag, FaRegFlag, FaLock, FaChevronLeft, FaChevronRight, FaCalculator, FaCheckCircle, FaInfoCircle, FaPencilAlt, FaEraser, FaTrash, FaShieldAlt } from 'react-icons/fa';
 import { useReactMediaRecorder } from 'react-media-recorder';
 import { FilesetResolver, FaceLandmarker } from '@mediapipe/tasks-vision';
@@ -43,6 +43,9 @@ export default function ExamAttempt() {
   const [examAttemptId, setExamAttemptId] = useState(null)
   const currentAttemptIdRef = useRef(null)
   const expiresAtRef = useRef(null)
+  // Raw exam questions as returned by fetchExamDetails. Only used by the
+  // last-resort client grading fallback (see src/services/grading.js).
+  const rawQuestionsRef = useRef([])
   const [studentId, setStudentId] = useState(null)
   const lastLogTime = useRef(Date.now())
   const logCooldown = 5000 // 5 seconds cooldown between logs for the same event
@@ -69,6 +72,13 @@ export default function ExamAttempt() {
   const diagramCanvasRef = useRef(null);
   const isDrawingRef = useRef(false);
   const hasTriggeredBackSubmitRef = useRef(false);
+  const historyGuardPushedRef = useRef(false);
+  // True while the "Are you sure?" dialog is open or a submit is running.
+  // Native dialogs exit fullscreen in Chrome; that must not be logged as cheating.
+  const isFinishingRef = useRef(false);
+  // Set below; called when the proctor ends the exam (realtime or heartbeat).
+  const endedByProctorRef = useRef(null);
+  const [proctorNotice, setProctorNotice] = useState(null);
   const handleSubmitRef = useRef(null);
   const [isFullscreenLocked, setIsFullscreenLocked] = useState(
     typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
@@ -685,7 +695,7 @@ export default function ExamAttempt() {
         if (webcamStream && webcamStream.getVideoTracks().length > 0) {
           const cameraTrack = webcamStream.getVideoTracks()[0];
           console.log('[LiveKit] Publishing student camera track...');
-          await room.localParticipant.publishTrack(cameraTrack, { name: 'camera' });
+          await room.localParticipant.publishTrack(cameraTrack, { name: 'camera', source: Track.Source.Camera });
         }
       } catch (camErr) {
         console.warn('[LiveKit] Could not publish camera track:', camErr);
@@ -730,7 +740,7 @@ export default function ExamAttempt() {
           setConnectionStatus('Screen sharing active');
 
           const videoTrack = stream.getVideoTracks()[0];
-          await room.localParticipant.publishTrack(videoTrack, { name: 'screen-share' });
+          await room.localParticipant.publishTrack(videoTrack, { name: 'screen-share', source: Track.Source.ScreenShare });
 
           videoTrack.onended = () => {
             console.log('[LiveKit] Screen sharing track ended');
@@ -977,13 +987,18 @@ export default function ExamAttempt() {
           .eq('exam_id', examId)
           .eq('student_id', user.id)
           .or('submitted_at.not.is.null,completed_at.not.is.null,status.eq.completed')
+          .order('created_at', { ascending: false })
+          .limit(1)
           .maybeSingle();
 
         // Non-admin students who already submitted cannot retake
         if (completedAttempt && !isUserAdmin) {
           console.log('Student has already submitted this exam, redirecting to completion page...');
           isInitializingAttempt.current = false;
-          navigate(`/exam/${examId}/done`, { replace: true });
+          navigate(`/exam/${examId}/done`, {
+            replace: true,
+            state: { examId, attemptId: completedAttempt.id, alreadySubmitted: true },
+          });
           return false;
         }
 
@@ -994,6 +1009,8 @@ export default function ExamAttempt() {
           .eq('exam_id', examId)
           .eq('student_id', user.id)
           .is('submitted_at', null)
+          .order('created_at', { ascending: false })
+          .limit(1)
           .maybeSingle();
 
         let _activeAttemptId = null;
@@ -1064,6 +1081,8 @@ export default function ExamAttempt() {
             .eq('exam_id', examId)
             .eq('student_id', user.id)
             .is('submitted_at', null)
+            .order('created_at', { ascending: false })
+            .limit(1)
             .maybeSingle();
 
           if (doubleCheckAttempt) {
@@ -1139,6 +1158,8 @@ export default function ExamAttempt() {
               .single();
 
             if (insertError) {
+              // The exam closed / isn't open (database rule): don't retry.
+              if (String(insertError.message || '').includes('EXAM_NOT_AVAILABLE')) throw insertError;
               // Backward-compatibility fallback if started_at/status columns are not yet applied to DB
               console.warn('Initial insert with extended schema failed, retrying with core columns:', insertError.message);
               const { data: fallbackAttempt, error: fallbackError } = await supabase
@@ -1182,6 +1203,7 @@ export default function ExamAttempt() {
         // (Active attempt is verified in DB, so get_student_exam_questions_v1 will return questions)
         const examData = await fetchExamDetails(examId);
         setExam(examData);
+        rawQuestionsRef.current = Array.isArray(examData?.questions) ? examData.questions : [];
 
         if (!examData || !examData.questions || !Array.isArray(examData.questions) || examData.questions.length === 0) {
           isInitializingAttempt.current = false;
@@ -1211,8 +1233,13 @@ export default function ExamAttempt() {
         return true;
       } catch (err) {
         console.error(err);
-        setError(err.message || 'Failed to load exam.');
         isInitializingAttempt.current = false;
+        const notAvailable = String(err?.message || '').match(/EXAM_NOT_AVAILABLE:(\w+)/);
+        if (notAvailable) {
+          navigate(`/exam/${examId}/blocked`, { replace: true, state: { reason: notAvailable[1] } });
+          return false;
+        }
+        setError(err.message || 'Failed to load exam.');
         return false;
       } finally {
         setIsLoading(false);
@@ -1272,7 +1299,7 @@ export default function ExamAttempt() {
 
     if (timeLeft <= 0) {
       toast.info("Exam time has expired. Submitting your assessment...");
-      handleSubmit(null, { isAutoSubmit: true });
+      handleSubmit(null, { isAutoSubmit: true, reason: 'time_expired' });
       return;
     }
     const timer = setInterval(() => {
@@ -1299,7 +1326,9 @@ export default function ExamAttempt() {
             ? 'STREAM_RECONNECTING'
             : 'STREAM_DISCONNECTED';
 
-        await sendStudentHeartbeat(examAttemptId, streamState);
+        const beat = await sendStudentHeartbeat(examAttemptId, streamState);
+        // Backup for the realtime message: the proctor ended this exam.
+        if (beat?.status === 'terminated') endedByProctorRef.current?.('Your exam was ended by the proctor.');
       } catch (err) {
         console.warn('[Heartbeat] Ping notice (non-fatal):', err);
       }
@@ -1308,6 +1337,33 @@ export default function ExamAttempt() {
     pingHeartbeat();
     const interval = setInterval(pingHeartbeat, 15000);
     return () => clearInterval(interval);
+  }, [examAttemptId]);
+
+  // Messages from the proctor (Live Monitor): warnings, notes, or "exam ended".
+  // Delivered by Supabase Realtime on public.proctor_messages (RLS: own rows only).
+  useEffect(() => {
+    if (!examAttemptId) return undefined;
+    const channel = supabase
+      .channel(`proctor-messages-${examAttemptId}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'proctor_messages', filter: `attempt_id=eq.${examAttemptId}` },
+        (payload) => {
+          const msg = payload?.new;
+          if (!msg) return;
+          if (msg.kind === 'terminated') {
+            endedByProctorRef.current?.(msg.body);
+            return;
+          }
+          setProctorNotice({ kind: msg.kind, body: msg.body, at: msg.created_at || new Date().toISOString() });
+          if (msg.kind === 'warning') toast.warning(msg.body, { autoClose: 8000 });
+          else toast.info(msg.body, { autoClose: 8000 });
+        },
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [examAttemptId]);
 
   const handleOptionChange = async (questionId, selectedOption) => {
@@ -1327,7 +1383,7 @@ export default function ExamAttempt() {
     if (currentQuestionIndex < questions.length - 1) {
       setCurrentQuestionIndex(prev => prev + 1);
     } else {
-      handleSubmit();
+      handleSubmit(null, { reason: 'last_question_button' });
     }
   }
 
@@ -1396,7 +1452,9 @@ export default function ExamAttempt() {
     const handleFullscreenChange = () => {
       const inFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
       setIsFullscreenLocked(inFullscreen);
-      if (!inFullscreen) {
+      // Leaving fullscreen because the submit dialog opened (or the exam is
+      // finishing) is not suspicious; don't flag it.
+      if (!inFullscreen && !isFinishingRef.current) {
         emit('FULLSCREEN_EXIT', {
           message: 'Fullscreen mode exited',
           url: window.location.href,
@@ -1421,17 +1479,23 @@ export default function ExamAttempt() {
 
     const handleKeyDown = (e) => {
       const keyLower = (e.key || '').toLowerCase();
+      // Option/Cmd + ArrowLeft are normal caret keys on macOS while typing
+      // (move by word / to line start). Never treat them as "Back" inside a
+      // text field, or editing a written answer would submit the exam.
+      const target = e.target;
+      const isTyping = Boolean(
+        target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+      );
       const isBackNavShortcut =
-        ((e.altKey || e.metaKey) && e.key === 'ArrowLeft') ||
+        (!isTyping && (e.altKey || e.metaKey) && e.key === 'ArrowLeft') ||
         e.key === 'BrowserBack';
 
       if (isBackNavShortcut) {
+        // Block the navigation itself; the exam is NOT submitted for a key press.
+        // A real Back navigation still goes through the popstate guard below.
         e.preventDefault();
-        if (!hasTriggeredBackSubmitRef.current && !isDisposedRef.current) {
-          hasTriggeredBackSubmitRef.current = true;
-          toast.warning('Back navigation detected! Your exam is being submitted automatically.');
-          handleSubmitRef.current?.(null, { isAutoSubmit: true });
-        }
+        emit('BACK_NAVIGATION_BLOCKED', { key: e.key, message: 'Back shortcut blocked' }, 3000);
+        toast.warning('Going back is disabled during the exam.');
         return;
       }
 
@@ -1528,18 +1592,6 @@ export default function ExamAttempt() {
     window.addEventListener('pagehide', handlePageHide);
     return () => window.removeEventListener('pagehide', handlePageHide);
   }, [logExamEnded]);
-
-  // Function to calculate score
-  const calculateScore = (answers, questions) => {
-    if (!answers || !questions || !questions.length) return 0;
-    let correct = 0;
-    questions.forEach((q) => {
-      if (q.correct_answer === answers[q.id]) {
-        correct++;
-      }
-    });
-    return Math.round((correct / questions.length) * 100);
-  };
 
   // Function to upload blob to Cloudinary
   const uploadBlob = async (blob, userId, onProgress) => {
@@ -1740,10 +1792,22 @@ export default function ExamAttempt() {
       e.preventDefault();
     }
     const isAutoSubmit = options?.isAutoSubmit || false;
+    const submitReason = options?.reason || (isAutoSubmit ? 'auto' : 'manual');
+    if (isFinishingRef.current) return; // a submit is already running
+    isFinishingRef.current = true;
     if (!isAutoSubmit) {
-      if (!window.confirm("Are you sure you want to submit the exam? You cannot change your answers after submission.")) return;
+      const answeredCount = questions.filter((q) => answers[q.id]).length;
+      const ok = window.confirm(
+        `Submit the exam now? You answered ${answeredCount} of ${questions.length} questions. You cannot change your answers after submission.`
+      );
+      if (!ok) {
+        isFinishingRef.current = false;
+        // The native dialog exits fullscreen in Chrome; put the lock back.
+        requestFullscreenLock();
+        return;
+      }
     }
-    
+
     setIsSubmitting(true);
     setError(null);
 
@@ -1783,49 +1847,50 @@ export default function ExamAttempt() {
         console.log('Received recording blob from stopped recorder:', blobToUpload);
       }
 
-      // 1. Submit answers to server for authoritative scoring & completion
-      let submitResult = null;
-      if (currentAttemptId) {
-        try {
-          submitResult = await submitExamAttempt(currentAttemptId, answers, questions);
-          console.log('Authoritative exam submission result:', submitResult);
-        } catch (subErr) {
-          console.warn('submitExamAttempt RPC notice, using fallback submission:', subErr);
-        }
-      }
-
-      const finalScore = submitResult?.score !== undefined 
-        ? submitResult.score 
-        : calculateScore(answers, questions);
-      const isExpired = submitResult?.status === 'expired' || 
-        ((expiresAtRef.current && Date.now() > expiresAtRef.current) || timeLeft <= 0);
-
-      // If no attempt existed, initialize submission attempt
+      // 0. Rare case: no attempt row yet (creation failed earlier). Create an
+      //    in-progress attempt, then submit it through the same server path so
+      //    the score is always computed by the server.
       if (!currentAttemptId) {
-        const nowIso = new Date().toISOString();
-        const insertFields = {
-          exam_id: examId,
-          student_id: user.id,
-          answers: answers,
-          submitted_at: nowIso,
-          completed_at: nowIso,
-          status: isExpired ? 'expired' : 'completed',
-          score: finalScore,
-        };
-
         const { data: inserted, error: insertError } = await supabase
           .from('exam_attempts')
-          .insert([insertFields])
-          .select()
+          .insert([{ exam_id: examId, student_id: user.id, answers, status: 'in_progress' }])
+          .select('id')
           .single();
 
         if (insertError || !inserted) {
           console.error('Error inserting attempt:', insertError);
-          throw new Error('Could not save your answers to the server. Please inform your instructor.');
+          throw new Error('Could not save your answers to the server. Please try again or inform your instructor.');
         }
 
         currentAttemptId = inserted.id;
+        currentAttemptIdRef.current = inserted.id;
+        setExamAttemptId(inserted.id);
       }
+
+      // 1. Submit to the server for authoritative scoring & completion.
+      //    Retry a few times; if it still fails, keep the student on this page
+      //    (answers are autosaved) instead of pretending it was submitted.
+      let submitResult = null;
+      let lastSubmitError = null;
+      for (let attempt = 0; attempt < 3 && !submitResult; attempt += 1) {
+        try {
+          submitResult = await submitExamAttempt(currentAttemptId, answers, rawQuestionsRef.current);
+          console.log('Authoritative exam submission result:', submitResult);
+        } catch (subErr) {
+          lastSubmitError = subErr;
+          console.warn(`Exam submission failed (try ${attempt + 1}/3):`, subErr);
+          if (attempt < 2) await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+        }
+      }
+      if (!submitResult) {
+        console.error('Exam submission failed after retries:', lastSubmitError);
+        throw new Error('We could not submit your exam. Your answers are saved — check your internet connection and press Submit again.');
+      }
+
+      // null = not graded yet (e.g. the server could not grade); never a fake 0
+      const finalScore = submitResult.score ?? null;
+      const isExpired = submitResult.status === 'expired' || submitResult.error === 'EXAM_EXPIRED' ||
+        ((expiresAtRef.current && Date.now() > expiresAtRef.current) || timeLeft <= 0);
 
       // 2. Upload video recording to Cloudinary with real-time feedback
       let uploadWarningMsg = null;
@@ -1873,7 +1938,8 @@ export default function ExamAttempt() {
       // 3. Log completion event
       void logExamEvent(isExpired ? 'EXAM_EXPIRED' : 'EXAM_SUBMITTED', {
         score: finalScore,
-        totalQuestions: questions.length
+        totalQuestions: questions.length,
+        reason: submitReason,
       }, {
         attemptId: currentAttemptId,
         studentId: user.id,
@@ -1905,16 +1971,30 @@ export default function ExamAttempt() {
           score: finalScore,
           totalQuestions: questions.length,
           warning: uploadWarningMsg || uploadWarning,
+          endedByProctor: submitReason === 'ended_by_proctor' ? (options?.proctorMessage || 'Your exam was ended by the proctor.') : null,
         }
       });
       
     } catch (error) {
       console.error('Error during exam submission:', error);
       setError(error.message || 'Failed to submit exam. Please try again.');
+      // Allow the student to press Submit again (back-nav guard re-arms too).
+      isFinishingRef.current = false;
+      hasTriggeredBackSubmitRef.current = false;
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  // The proctor ended this exam: stop, upload the recording, go to the done page.
+  // The server already submitted and graded the saved answers.
+  useEffect(() => {
+    endedByProctorRef.current = (message) => {
+      if (isFinishingRef.current) return;
+      toast.error(message || 'Your exam was ended by the proctor.', { autoClose: 10000 });
+      handleSubmitRef.current?.(null, { isAutoSubmit: true, reason: 'ended_by_proctor', proctorMessage: message });
+    };
+  });
 
   // Keep ref pointing to latest handleSubmit for popstate / back-navigation auto-submit
   useEffect(() => {
@@ -1948,7 +2028,12 @@ export default function ExamAttempt() {
   useEffect(() => {
     if (!isExamLoaded || isSubmitting) return;
 
-    window.history.pushState({ examSessionLock: true }, '', window.location.href);
+    // Push the guard entry only once per session (this effect re-runs when
+    // ids/submitting change; re-pushing piled up history entries).
+    if (!historyGuardPushedRef.current) {
+      window.history.pushState({ examSessionLock: true }, '', window.location.href);
+      historyGuardPushedRef.current = true;
+    }
 
     const handlePopState = () => {
       if (!hasTriggeredBackSubmitRef.current) {
@@ -1963,7 +2048,7 @@ export default function ExamAttempt() {
             examId
           });
         }
-        handleSubmitRef.current?.(null, { isAutoSubmit: true });
+        handleSubmitRef.current?.(null, { isAutoSubmit: true, reason: 'back_navigation' });
       }
     };
 
@@ -2909,7 +2994,7 @@ export default function ExamAttempt() {
             <span>{hours !== '00' ? `${hours}:${minutes}:${seconds}` : `${minutes}:${seconds}`}</span>
           </div>
           <button 
-            onClick={handleSubmit} 
+            onClick={() => handleSubmit(null, { reason: 'finish_button' })} 
             disabled={isSubmitting} 
             className="finish-exam-btn"
             style={{ background: 'linear-gradient(135deg, #059669 0%, #047857 100%)', boxShadow: '0 2px 6px rgba(5, 150, 105, 0.25)' }}
@@ -3310,14 +3395,48 @@ export default function ExamAttempt() {
         </section>
       </main>
 
+      {/* Message / warning from the proctor */}
+      {proctorNotice && (
+        <div
+          role="alert"
+          style={{
+            position: 'fixed', top: 16, left: '50%', transform: 'translateX(-50%)', zIndex: 10000,
+            maxWidth: 560, width: 'calc(100% - 32px)', padding: '14px 18px', borderRadius: 12,
+            background: proctorNotice.kind === 'warning' ? '#fffbeb' : '#eff6ff',
+            border: `1px solid ${proctorNotice.kind === 'warning' ? '#f59e0b' : '#93c5fd'}`,
+            color: '#0f172a', boxShadow: '0 10px 30px rgba(0,0,0,0.15)', display: 'flex', gap: 12, alignItems: 'flex-start',
+          }}
+        >
+          <FaExclamationTriangle style={{ color: proctorNotice.kind === 'warning' ? '#d97706' : '#2563eb', marginTop: 3, flex: 'none' }} />
+          <div style={{ flex: 1 }}>
+            <strong style={{ display: 'block', marginBottom: 2 }}>
+              {proctorNotice.kind === 'warning' ? 'Warning from your proctor' : 'Message from your proctor'}
+            </strong>
+            <span style={{ fontSize: 14 }}>{proctorNotice.body}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setProctorNotice(null)}
+            style={{ border: 0, background: 'transparent', cursor: 'pointer', fontSize: 14, fontWeight: 600, color: '#334155' }}
+          >
+            OK
+          </button>
+        </div>
+      )}
+
       {/* Proctoring Alerts Overlay */}
       <div className="proctoring-alerts">
-        {flags.slice(-3).map((flag, index) => (
-          <div key={index} className="alert alert-warning">
-            <FaExclamationTriangle /> Suspicious activity detected: {flag.type.replace(/_/g, ' ').toLowerCase()}
-            <small> at {new Date(flag.timestamp).toLocaleTimeString()}</small>
-          </div>
-        ))}
+        {flags.slice(0, 3).map((flag, index) => {
+          // Saved flags use `flag_type` (exam_flags column); never crash if it's missing.
+          const label = String(flag.flag_type || flag.type || 'unusual activity').replace(/_/g, ' ').toLowerCase();
+          const at = flag.timestamp ? new Date(flag.timestamp) : null;
+          return (
+            <div key={flag.id || index} className="alert alert-warning">
+              <FaExclamationTriangle /> Suspicious activity detected: {label}
+              {at && !Number.isNaN(at.getTime()) && <small> at {at.toLocaleTimeString()}</small>}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

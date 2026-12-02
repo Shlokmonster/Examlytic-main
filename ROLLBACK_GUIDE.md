@@ -39,7 +39,7 @@ git branch -D reliability-improvements
 
 ## 2. Database Rollback (If SQL Patch Was Executed)
 
-If the user executed `supabase/migrations/20261123_exam_lifecycle_patch.sql` in the Supabase SQL Editor and wishes to revert the schema changes:
+If the user executed `supabase/migrations/20261123000000_exam_lifecycle_patch.sql` in the Supabase SQL Editor and wishes to revert the schema changes:
 
 ```sql
 -- Step 1: Drop newly created stored procedures
@@ -76,7 +76,7 @@ ALTER TABLE public.exam_attempts
    - `VITE_LIVEKIT_API_SECRET`
    - `VITE_CLOUDINARY_CLOUD_NAME`
    - `VITE_CLOUDINARY_UPLOAD_PRESET`
-2. Apply `supabase/migrations/20261123_exam_lifecycle_patch.sql` via Supabase Dashboard SQL Editor when ready.
+2. Apply `supabase/migrations/20261123000000_exam_lifecycle_patch.sql` via Supabase Dashboard SQL Editor when ready.
 3. Deploy Edge Function:
    ```bash
    supabase functions deploy rapid-task

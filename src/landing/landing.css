@@ -1,0 +1,187 @@
+/*
+ * Landing page tokens + base. Everything is scoped to .landing (class prefix lp-)
+ * so neither the old app's global CSS nor admin-v2 is affected.
+ *
+ * Palette = the admin-v2 palette (same variable names, so shared components
+ * like the Logo work) + the approved landing extras: teal-light, mint, sand.
+ */
+.landing {
+  /* Admin palette */
+  --color-primary: #174E4F;
+  --color-white: #FFFFFF;
+  --color-gray-50: #F3F4F6;
+  --color-gray-100: #E5E7EB;
+  --color-gray-200: #D1D5DC;
+  --color-gray-400: #99A1AF;
+  --color-gray-500: #6A7282;
+  --color-black: #000000;
+  --color-success: #00A63E;
+  --color-warning: #FCC800;
+  --color-danger: #E7000B;
+
+  /* Landing extras (approved 2026-11-28) */
+  --color-teal-light: #2F7F80;
+  --color-mint: #CFE9E4;
+  --color-sand: #F5F1EA;
+
+  --color-primary-10: rgb(23 78 79 / 0.10);
+  --color-primary-hover: rgb(23 78 79 / 0.90);
+
+  /* Type */
+  --font-sans: 'Inter Tight', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fs-h2: 24px; /* used by the shared Logo */
+  --ls-heading: -0.02em;
+
+  /* Layout */
+  --lp-container: 1200px;
+  --lp-gutter: 24px;
+  --lp-nav-h: 72px;
+  --lp-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--color-black);
+  background: var(--color-white);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  min-height: 100vh;
+}
+
+.landing *,
+.landing *::before,
+.landing *::after { box-sizing: border-box; }
+.landing button,
+.landing input { font-family: inherit; }
+.landing a { color: inherit; text-decoration: none; }
+
+body:has(.landing) { margin: 0; background: var(--color-white, #fff); }
+
+.landing .lp-container {
+  width: 100%;
+  max-width: calc(var(--lp-container) + var(--lp-gutter) * 2);
+  margin: 0 auto;
+  padding: 0 var(--lp-gutter);
+}
+
+/* Anchor targets land below the sticky nav */
+.landing [data-lp-section] { scroll-margin-top: calc(var(--lp-nav-h) + 16px); }
+
+/* ---- Buttons ---- */
+.landing .lp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.25s ease, transform 0.25s var(--lp-ease);
+}
+.landing .lp-btn svg { width: 16px; height: 16px; flex: none; transition: transform 0.25s var(--lp-ease); }
+.landing .lp-btn:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+.landing .lp-btn--primary { background: var(--color-primary); color: var(--color-white); box-shadow: 0 1px 2px rgb(23 78 79 / 0.25), inset 0 1px 0 rgb(255 255 255 / 0.12); }
+.landing .lp-btn--primary:hover { background: var(--color-primary-hover); transform: translateY(-1px); box-shadow: 0 6px 16px rgb(23 78 79 / 0.25), inset 0 1px 0 rgb(255 255 255 / 0.12); }
+.landing .lp-btn--primary:hover svg { transform: translateX(2px); }
+.landing .lp-btn--primary:active { transform: translateY(0); }
+
+.landing .lp-btn--outline { background: var(--color-white); border-color: var(--color-gray-100); color: var(--color-black); }
+.landing .lp-btn--outline:hover { border-color: var(--color-gray-200); background: var(--color-gray-50); }
+
+.landing .lp-btn--lg { height: 48px; padding: 0 22px; font-size: 15px; border-radius: 12px; }
+
+/* Screen-reader-only text */
+.landing .lp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---- Section eyebrow label ---- */
+.landing .lp-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.02em;
+  color: var(--color-primary);
+}
+.landing .lp-eyebrow::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--color-teal-light); }
+
+/* ---- Centered section header (eyebrow, title, lead) ---- */
+.landing .lp-section-head { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.landing .lp-section-title {
+  max-width: 720px;
+  margin: 16px 0 0;
+  /* Clearly below the hero H1 (72px) so sections don't compete with it */
+  font-size: clamp(30px, 3.4vw, 44px);
+  font-weight: var(--fw-medium);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  color: var(--color-black);
+}
+.landing .lp-section-title em { font-style: normal; color: var(--color-primary); }
+.landing .lp-section-lead {
+  max-width: 600px;
+  margin: 18px 0 0;
+  font-size: 18px;
+  line-height: 1.6;
+  color: var(--color-gray-500);
+}
+@media (max-width: 640px) {
+  .landing .lp-section-lead { font-size: 16px; }
+}
+
+/* ---- macOS window chrome (MacTitlebar.jsx): hero Live Monitor + How it works ---- */
+.landing .lp-mac-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid rgb(0 0 0 / 0.07);
+  background: linear-gradient(180deg, #FAFAFA, var(--color-gray-50));
+}
+.landing .lp-mac-lights { display: inline-flex; gap: 8px; }
+.landing .lp-mac-lights i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.18);
+}
+/* The real macOS traffic-light colors (decorative, outside the brand palette on purpose) */
+.landing .lp-mac-lights .is-close { background: #FF5F57; }
+.landing .lp-mac-lights .is-min { background: #FEBC2E; }
+.landing .lp-mac-lights .is-max { background: #28C840; }
+.landing .lp-mac-titlebar__tools { display: inline-flex; align-items: center; gap: 14px; color: rgb(0 0 0 / 0.55); }
+.landing .lp-mac-titlebar__tools svg { width: 16px; height: 16px; }
+.landing .lp-mac-titlebar__tools .is-dim { opacity: 0.35; }
+.landing .lp-mac-titlebar__tools--right { margin-left: auto; }
+.landing .lp-mac-titlebar__title { display: flex; flex-direction: column; line-height: 1.15; }
+.landing .lp-mac-titlebar__title strong { font-size: 13px; font-weight: var(--fw-semibold); }
+.landing .lp-mac-titlebar__title small { font-size: 11px; color: var(--color-gray-500); }
+.landing .lp-mac-titlebar__title { animation: lp-fade-in 0.35s ease both; }
+@keyframes lp-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .landing .lp-mac-titlebar__title { animation: none; } }
+.landing .lp-mac-window {
+  border: 0;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.22),
+    0 2px 6px rgb(0 0 0 / 0.06),
+    0 28px 70px -14px rgb(0 0 0 / 0.32);
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  .landing .lp-btn,
+  .landing .lp-btn svg { transition: none; }
+  .landing .lp-btn--primary:hover { transform: none; }
+}

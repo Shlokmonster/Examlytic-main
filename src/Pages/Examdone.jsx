@@ -6,6 +6,10 @@ import supabase from "../SupabaseClient";
 import { FaDownload, FaUser, FaBook, FaCheck, FaThLarge, FaArrowLeft } from 'react-icons/fa';
 import "../ExamDone.css";
 import Loader from "../Components/common/Loader";
+import ExamResultCard from "../Components/ExamResultCard";
+import { isMissingFunctionError } from "../services/grading";
+
+const fmtMarks = (n) => String(Math.round(Number(n) * 100) / 100);
 
 // Helper to normalize questions from any DB/state shape
 const normalizeQuestions = (rawQuestions = []) => {
@@ -152,6 +156,9 @@ const evaluateQuestionResult = (question, index, answersMap) => {
     }
   }
 
+  // The answer sheet RPC sends the server's grading (`correct`), which also covers written answers.
+  if (typeof question.correct === 'boolean') isCorrect = question.correct;
+
   return { userAnswer, correctAnswer, isCorrect };
 };
 
@@ -224,7 +231,39 @@ function ExamDone() {
           id: user.id
         });
 
-        // 3. Fetch exam data from the 'exams' table
+        // 3. The answer sheet (get_my_answer_sheet_v1): questions, the student's
+        //    answers and - only when results are visible - the key and marks.
+        //    Answer keys can't be read from the exams table (20261130000100).
+        const { data: sheet, error: sheetErr } = await supabase.rpc('get_my_answer_sheet_v1', { p_exam_id: examId });
+        if (!sheetErr) {
+          if (!sheet) throw new Error('No submitted attempt was found for this exam.');
+          const { data: info } = await supabase.from('exams').select('id, title, subject').eq('id', examId).maybeSingle();
+          setExamInfo(info || { id: examId, title: sheet.exam_title });
+
+          const questions = normalizeQuestions(sheet.questions);
+          const answersMap = Object.fromEntries(questions.map((q) => [String(q.id), q.student_answer ?? '']));
+          const visible = sheet.result_visible === true;
+          setSubmittedAt(sheet.submitted_at ? new Date(sheet.submitted_at) : new Date());
+          setExamData({
+            questions,
+            answersMap,
+            result: {
+              visible,
+              pending: sheet.grading_status === 'pending',
+              scorePct: Number(sheet.score_pct) || 0,
+              marksObtained: Number(sheet.marks_obtained) || 0,
+              marksTotal: Number(sheet.marks_total) || 0,
+            },
+          });
+          setScore(questions.filter((q) => q.correct === true).length);
+          setTotalQuestions(questions.length);
+          setPercentage(visible ? Number(sheet.score_pct) || 0 : 0);
+          setLoading(false);
+          return;
+        }
+        if (!isMissingFunctionError(sheetErr)) throw sheetErr;
+
+        // Older database without the answer sheet RPC: read the exam directly.
         const { data: dbExamData, error: examErr } = await supabase
           .from('exams')
           .select('*')
@@ -513,7 +552,15 @@ function ExamDone() {
       pdf.setTextColor(4, 120, 87); // Dark Green #047857
       pdf.text("Performance Result", margin + 6, y + 9);
 
-      const scoreText = `${effectiveCorrect} / ${totalQs} (${Math.round(percent)}%)`;
+      // Marks-based score from the server; hidden until results are visible.
+      const result = examData.result;
+      const hideResult = Boolean(result) && !result.visible;
+      let scoreText = `${effectiveCorrect} / ${totalQs} (${Math.round(percent)}%)`;
+      if (result) {
+        scoreText = hideResult
+          ? 'Results not released yet'
+          : `${fmtMarks(result.marksObtained)} / ${fmtMarks(result.marksTotal)} marks (${Math.round(result.scorePct)}%)${result.pending ? ' · some answers awaiting marks' : ''}`;
+      }
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(12);
       pdf.text(scoreText, pageWidth - margin - 6, y + 9, { align: "right" });
@@ -525,7 +572,7 @@ function ExamDone() {
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(13);
       pdf.setTextColor(17, 24, 39);
-      pdf.text("Response Summary & Answer Key", margin, y);
+      pdf.text(hideResult ? "Your Responses" : "Response Summary & Answer Key", margin, y);
       
       pdf.setDrawColor(229, 231, 235);
       pdf.line(margin, y + 3, pageWidth - margin, y + 3);
@@ -534,6 +581,16 @@ function ExamDone() {
       // Questions List
       examData.questions.forEach((question, index) => {
         const { userAnswer: ansVal, correctAnswer: correctVal, isCorrect } = evaluateQuestionResult(question, index, answersMap);
+        // recorded: result hidden | pending: written answer without marks yet
+        const outcome = hideResult
+          ? 'recorded'
+          : result && question.awarded === undefined && ansVal
+            ? 'pending'
+            : isCorrect
+              ? 'correct'
+              : 'incorrect';
+        const good = outcome === 'correct';
+        const neutral = outcome === 'recorded' || outcome === 'pending';
 
         const qTitle = String(question.text || question.question || question.question_text || `Question ${index + 1}`);
         const cleanQTitle = `Question ${index + 1}: ${qTitle}`;
@@ -559,7 +616,7 @@ function ExamDone() {
             
             let statusText = '';
             if (isUserChoice) {
-              statusText = isCorrect ? ' [Your Answer - Correct]' : ' [Your Answer - Incorrect]';
+              statusText = neutral ? ' [Your Answer]' : isCorrect ? ' [Your Answer - Correct]' : ' [Your Answer - Incorrect]';
             } else if (isCorrectChoice) {
               statusText = ' [Correct Answer]';
             }
@@ -570,7 +627,9 @@ function ExamDone() {
             optionsHeight += optLines.length * 4.5 + 2; // line height + padding
           });
         } else {
-          const respText = `Your Response: ${ansVal || 'Not answered'} | Correct Answer: ${correctVal || 'N/A'}`;
+          const respText = hideResult
+            ? `Your Response: ${ansVal || 'Not answered'}`
+            : `Your Response: ${ansVal || 'Not answered'} | Correct Answer: ${correctVal || 'N/A'}`;
           const respLines = pdf.splitTextToSize(respText, contentWidth - 16);
           formattedOpts.push({ optLines: respLines, isUserChoice: false, isCorrectChoice: false, isCorrect });
           optionsHeight += respLines.length * 4.5 + 4;
@@ -625,20 +684,35 @@ function ExamDone() {
           currentOptionY += h + 2;
         });
 
-        // Draw Footer area inside card
-        pdf.setFillColor(isCorrect ? 236 : 254, isCorrect ? 253 : 242, isCorrect ? 245 : 242);
-        pdf.setDrawColor(isCorrect ? 167 : 252, isCorrect ? 243 : 165, isCorrect ? 208 : 165);
+        // Draw Footer area inside card (green correct, red incorrect, grey recorded / pending)
+        if (neutral) {
+          pdf.setFillColor(243, 244, 246);
+          pdf.setDrawColor(229, 231, 235);
+        } else {
+          pdf.setFillColor(good ? 236 : 254, good ? 253 : 242, good ? 245 : 242);
+          pdf.setDrawColor(good ? 167 : 252, good ? 243 : 165, good ? 208 : 165);
+        }
         pdf.rect(margin + 0.1, y + totalCardHeight - 8.1, contentWidth - 0.2, 8, "F");
         pdf.line(margin, y + totalCardHeight - 8, margin + contentWidth, y + totalCardHeight - 8);
 
         pdf.setFont("helvetica", "bold");
         pdf.setFontSize(8.5);
-        pdf.setTextColor(isCorrect ? 6 : 153, isCorrect ? 95 : 27, isCorrect ? 70 : 27);
-        pdf.text(isCorrect ? "[CORRECT] Correct Response" : "[INCORRECT] Incorrect Response", margin + 6, y + totalCardHeight - 3);
+        const footerText = {
+          correct: "[CORRECT] Correct Response",
+          incorrect: "[INCORRECT] Incorrect Response",
+          pending: "[PENDING] Awaiting marks",
+          recorded: "Response recorded",
+        }[outcome];
+        if (neutral) pdf.setTextColor(75, 85, 99);
+        else pdf.setTextColor(good ? 6 : 153, good ? 95 : 27, good ? 70 : 27);
+        pdf.text(footerText, margin + 6, y + totalCardHeight - 3);
 
+        // Points: the real marks when the server graded it, the old 1-point view otherwise.
+        let pointsText = `Points: ${isCorrect ? "1.0 / 1.0" : "0.0 / 1.0"}`;
+        if (result) pointsText = hideResult || outcome === 'pending' ? '' : `Points: ${fmtMarks(question.awarded ?? 0)} / ${fmtMarks(question.marks ?? 1)}`;
         pdf.setTextColor(75, 85, 99);
         pdf.setFont("helvetica", "normal");
-        pdf.text(`Points: ${isCorrect ? "1.0 / 1.0" : "0.0 / 1.0"}`, pageWidth - margin - 6, y + totalCardHeight - 3, { align: "right" });
+        if (pointsText) pdf.text(pointsText, pageWidth - margin - 6, y + totalCardHeight - 3, { align: "right" });
 
         y += totalCardHeight + 10;
       });
@@ -707,9 +781,21 @@ function ExamDone() {
 
           {/* Heading */}
           <h1 className="exam-done-title">Exam Completed</h1>
+          {location.state?.endedByProctor && (
+            <p style={{ margin: '8px auto 0', maxWidth: 560, padding: '10px 14px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: 14 }}>
+              {location.state.endedByProctor} Your saved answers were submitted.
+            </p>
+          )}
+          {location.state?.alreadySubmitted && (
+            <p style={{ margin: '8px auto 0', maxWidth: 560, padding: '10px 14px', borderRadius: 10, background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: 14 }}>
+              You have already submitted this exam. Each student gets one attempt, so it can't be started again.
+            </p>
+          )}
           <p className="exam-done-subtitle">
             Your assessment has been successfully captured and encrypted. Your session integrity was verified by our proctoring engine.
           </p>
+
+          <ExamResultCard examId={examId} />
 
           {/* Side-by-side Information Cards */}
           <div className="info-cards-grid">

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import supabase from '../../SupabaseClient';
+import BrandMark from './BrandMark';
 
 const Navbar = () => {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -39,11 +40,7 @@ const Navbar = () => {
   return (
     <header className="diagnostics-nav">
       <div className="nav-container">
-        <div className="brand-logo">
-          <span className="brand-passed">Examlytic</span>
-          <span className="brand-divider">|</span>
-          <span className="brand-subtext">PROCTORED WORKSPACE</span>
-        </div>
+        <BrandMark fallback="PROCTORED WORKSPACE" />
         <div className="nav-controls">
           <div className="avatar-container" ref={dropdownRef}>
             <div className="avtar-wrapper" onClick={toggleDropdown}>

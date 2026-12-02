@@ -16,12 +16,16 @@ import {
   FaTimesCircle
 } from 'react-icons/fa';
 import "../ExamCode.css";
+import { isMissingFunctionError } from "../services/grading";
 import Navbar from "../Components/common/Navbar";
 
 const isValidUUID = (uuid) => {
   const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   return Boolean(uuid && uuidRegex.test(uuid));
 };
+
+// Short exam code: 3 letters, optional dash, 4 letters/digits (e.g. PHY-7K2Q).
+const isShortCode = (code) => /^[a-z]{3}-?[a-z0-9]{4}$/i.test(code || '');
 
 function Examcode() {
     const [examCode, setExamCode] = useState('');
@@ -39,35 +43,55 @@ function Examcode() {
             return;
         }
 
-        if (!isValidUUID(trimmedCode)) {
-            setError("Invalid exam code format. Please enter a valid Exam UUID.");
+        // Short code (PHY-7K2Q, phy7k2q) or the full exam ID.
+        const compact = trimmedCode.replace(/\s/g, '');
+        if (!isValidUUID(compact) && !isShortCode(compact)) {
+            setError("That doesn't look like an exam code. It looks like PHY-7K2Q.");
             return;
         }
 
         setIsLoading(true);
 
         try {
-            console.log('Fetching exam with code:', trimmedCode);
-            const { data, error: fetchError } = await supabase
-                .from('exams')
-                .select('id, is_active')
-                .eq('id', trimmedCode)
-                .maybeSingle();
+            const { data: found, error: rpcError } = await supabase.rpc('resolve_exam_code_v1', { p_code: compact });
 
-            console.log('Exam fetch response:', { data, fetchError });
-            setIsLoading(false);
-
-            if (fetchError || !data) {
-                console.log('Exam not found or error:', fetchError);
-                setError("Exam code not found. Please double-check and try again.");
-            } else if (!data.is_active) {
-                console.log('Exam is not active, redirecting to blocked page');
-                window.location.href = `/exam/${trimmedCode}/blocked`;
+            let examId = null;
+            let availability = null;
+            if (!rpcError) {
+                if (!found?.found) {
+                    setIsLoading(false);
+                    setError("Exam code not found. Please double-check and try again.");
+                    return;
+                }
+                examId = found.id;
+                availability = found.availability;
+            } else if (isMissingFunctionError(rpcError) && isValidUUID(compact)) {
+                // Older database without short codes: look the exam up by ID.
+                const { data, error: fetchError } = await supabase
+                    .from('exams')
+                    .select('id, is_active')
+                    .eq('id', compact)
+                    .maybeSingle();
+                if (fetchError || !data) {
+                    setIsLoading(false);
+                    setError("Exam code not found. Please double-check and try again.");
+                    return;
+                }
+                examId = data.id;
+                availability = data.is_active ? 'open' : 'locked';
             } else {
-                console.log('Exam is active, redirecting to diagnostics page');
-                navigate(`/diagnostics/${trimmedCode}`);
+                throw rpcError;
             }
-        } catch {
+
+            setIsLoading(false);
+            if (availability === 'open') {
+                navigate(`/diagnostics/${examId}`);
+            } else {
+                // The blocked page explains why (not started yet, closed, locked...).
+                navigate(`/exam/${examId}/blocked`, { state: { reason: availability } });
+            }
+        } catch (err) {
+            console.error('Exam code lookup failed:', err);
             setIsLoading(false);
             setError("Something went wrong. Please try again later.");
         }
@@ -152,7 +176,7 @@ function Examcode() {
                                         value={examCode}
                                         onChange={(e) => setExamCode(e.target.value)}
                                         className={`code-input ${error ? 'error-input' : ''}`}
-                                        placeholder="e.g. 7b1f4e56-df7b..."
+                                        placeholder="e.g. PHY-7K2Q"
                                         required
                                     />
                                 </div>

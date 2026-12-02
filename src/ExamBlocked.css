@@ -157,6 +157,24 @@
     box-shadow: 0 6px 20px rgba(99, 102, 241, 0.4);
 }
 
+.blocked-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+/* Second button next to "Switch account": same shape, quieter. */
+.btn-return-code--secondary {
+    background: #ffffff;
+    color: #4F46E5;
+    border: 1px solid #C7D2FE;
+    box-shadow: none;
+}
+
+.btn-return-code--secondary:hover {
+    box-shadow: 0 4px 14px rgba(99, 102, 241, 0.15);
+}
+
 .btn-grid-icon {
     font-size: 0.95rem;
 }
