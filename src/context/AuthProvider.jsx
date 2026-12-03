@@ -1,13 +1,29 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import supabase from '../SupabaseClient';
 import { AuthContext } from './AuthContext';
+import { getMyFaceAuthStatus } from '../services/faceAuthService';
+
+const DEFAULT_FACE_STATUS = {
+  requiresFaceAuth: true,
+  enrolled: false,
+  enrollmentStatus: 'not_enrolled',
+  faceVerified: false,
+  verifiedUntil: null,
+};
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [session, setSession] = useState(null);
   const [role, setRole] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [faceStatus, setFaceStatus] = useState(DEFAULT_FACE_STATUS);
   const [loading, setLoading] = useState(true);
+
+  const syncFaceStatus = useCallback(async (resolvedRole) => {
+    const status = await getMyFaceAuthStatus(resolvedRole);
+    setFaceStatus(status);
+    return status;
+  }, []);
 
   // Helper to fetch or create user profile in public.users
   const fetchUserProfile = useCallback(async (authUser) => {
@@ -29,6 +45,7 @@ export const AuthProvider = ({ children }) => {
         const resolvedRole = userById.role || 'student';
         setRole(resolvedRole);
         setProfile(userById);
+        await syncFaceStatus(resolvedRole);
         return userById;
       }
 
@@ -44,6 +61,7 @@ export const AuthProvider = ({ children }) => {
           const resolvedRole = userByEmail.role || 'student';
           setRole(resolvedRole);
           setProfile(userByEmail);
+          await syncFaceStatus(resolvedRole);
           return userByEmail;
         }
       }
@@ -73,16 +91,24 @@ export const AuthProvider = ({ children }) => {
       }
 
       const finalProfile = inserted || newRecord;
-      setRole(finalProfile.role || 'student');
+      const finalRole = finalProfile.role || 'student';
+      setRole(finalRole);
       setProfile(finalProfile);
+      await syncFaceStatus(finalRole);
       return finalProfile;
     } catch (err) {
       console.error('[AuthContext] Error in fetchUserProfile:', err);
       // Graceful fallback: treat as student on transient DB error
       setRole('student');
+      setFaceStatus(DEFAULT_FACE_STATUS);
       return null;
     }
-  }, []);
+  }, [syncFaceStatus]);
+
+  const refreshFaceStatus = useCallback(async () => {
+    if (!user) return DEFAULT_FACE_STATUS;
+    return syncFaceStatus(role || 'student');
+  }, [user, role, syncFaceStatus]);
 
   const refreshSession = useCallback(async () => {
     try {
@@ -111,6 +137,7 @@ export const AuthProvider = ({ children }) => {
       setSession(null);
       setRole(null);
       setProfile(null);
+      setFaceStatus(DEFAULT_FACE_STATUS);
       setLoading(false);
     }
   }, []);
@@ -160,6 +187,7 @@ export const AuthProvider = ({ children }) => {
           setSession(null);
           setRole(null);
           setProfile(null);
+          setFaceStatus(DEFAULT_FACE_STATUS);
           setLoading(false);
           return;
         }
@@ -190,10 +218,12 @@ export const AuthProvider = ({ children }) => {
     session,
     role,
     profile,
+    faceStatus,
     loading,
     signOut,
     refreshSession,
-  }), [user, session, role, profile, loading, signOut, refreshSession]);
+    refreshFaceStatus,
+  }), [user, session, role, profile, faceStatus, loading, signOut, refreshSession, refreshFaceStatus]);
 
   return (
     <AuthContext.Provider value={value}>

@@ -16,15 +16,17 @@ import Diagnostics from "./Pages/Diagnostics";
 import Loader from "./Components/common/Loader";
 import AdminV2Routes from "./admin-v2/AdminV2Routes";
 import Landing from "./landing/Landing";
+import FaceVerify from "./Pages/FaceVerify";
 
 /**
  * Route protection wrapper:
  * - Shows loading state during initial session & role discovery
  * - Preserves requested location URL if unauthenticated
+ * - Enforces biometric face verification for students (admins exempt)
  * - Restricts access to role-gated routes
  */
-function ProtectedRoute({ children, requiredRole }) {
-  const { user, role, loading } = useAuth();
+function ProtectedRoute({ children, requiredRole, skipFaceGate = false }) {
+  const { user, role, faceStatus, loading } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -37,6 +39,10 @@ function ProtectedRoute({ children, requiredRole }) {
 
   if (requiredRole && role !== requiredRole) {
     return <Navigate to={role === "admin" ? "/admin" : "/examcode"} replace />;
+  }
+
+  if (!skipFaceGate && role === "student" && faceStatus?.requiresFaceAuth && !faceStatus?.faceVerified) {
+    return <Navigate to="/face-verify" state={{ from: location }} replace />;
   }
 
   return children;
@@ -55,7 +61,7 @@ function V2AdminRedirect() {
 }
 
 function App() {
-  const { user, role, loading } = useAuth();
+  const { user, role, faceStatus, loading } = useAuth();
 
   if (loading) {
     return <Loader fullPage message="Loading application..." />;
@@ -66,6 +72,14 @@ function App() {
     <Routes>
       {/* Public / Authentication Route */}
       <Route path="/login" element={<Login />} />
+      <Route
+        path="/face-verify"
+        element={
+          <ProtectedRoute skipFaceGate>
+            <FaceVerify />
+          </ProtectedRoute>
+        }
+      />
 
       {/* Public landing page. Preview route while it's being built; `/` switches to it at the end. */}
       <Route path="/landing" element={<Landing />} />
@@ -166,7 +180,16 @@ function App() {
         path="/"
         element={
           user ? (
-            <Navigate to={role === "admin" ? "/admin" : "/examcode"} replace />
+            <Navigate
+              to={
+                role === "admin"
+                  ? "/admin"
+                  : faceStatus?.faceVerified
+                  ? "/examcode"
+                  : "/face-verify"
+              }
+              replace
+            />
           ) : (
             <Navigate to="/login" replace />
           )
@@ -176,7 +199,16 @@ function App() {
         path="*"
         element={
           user ? (
-            <Navigate to={role === "admin" ? "/admin" : "/examcode"} replace />
+            <Navigate
+              to={
+                role === "admin"
+                  ? "/admin"
+                  : faceStatus?.faceVerified
+                  ? "/examcode"
+                  : "/face-verify"
+              }
+              replace
+            />
           ) : (
             <Navigate to="/login" replace />
           )

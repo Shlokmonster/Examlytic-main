@@ -35,3 +35,10 @@ dist-ssr
 .env.production
 # Supabase CLI local state (project ref, pooler url)
 supabase/.temp/
+
+# Python microservice local env & cache
+face-service/.venv/
+face-service/models/*.onnx
+**/__pycache__/
+.pytest_cache/
+face-service/.pytest_cache/

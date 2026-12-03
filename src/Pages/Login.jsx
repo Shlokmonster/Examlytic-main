@@ -8,14 +8,22 @@ import { useAuth } from "../hooks/useAuth";
 function Login() {
     const navigate = useNavigate();
     const location = useLocation();
-    const { user, role, loading: authLoading } = useAuth();
+    const { user, role, faceStatus, loading: authLoading } = useAuth();
 
     useEffect(() => {
         if (!authLoading && user && role) {
-            const redirectPath = location.state?.from?.pathname || (role === "admin" ? "/admin" : "/examcode");
+            if (role === "admin") {
+                navigate(location.state?.from?.pathname || "/admin", { replace: true });
+                return;
+            }
+            if (!faceStatus?.faceVerified) {
+                navigate("/face-verify", { state: { from: location.state?.from }, replace: true });
+                return;
+            }
+            const redirectPath = location.state?.from?.pathname || "/examcode";
             navigate(redirectPath, { replace: true });
         }
-    }, [user, role, authLoading, location.state, navigate]);
+    }, [user, role, faceStatus, authLoading, location.state, navigate]);
 
     const handleLogin = async () => {
         try {
