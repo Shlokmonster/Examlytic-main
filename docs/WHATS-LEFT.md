@@ -3,6 +3,7 @@
 Last updated: 2 December 2026.
 
 ## Where things stand
+- **Anti-cheating work** (proctoring phases 1–9, their status and the next design): see `docs/proctoring/ANTI-CHEATING-PLAN.md`.
 - **All 11 backend phases are built.** Every admin page uses real Supabase data, and `/admin` is the new admin.
 - **Branch `backend-wiring`** holds everything: the new admin, the landing page, all phases and fixes. It was pushed to GitHub on 2 Dec 2026 and is **not merged into `main`**.
 - **Supabase is already up to date.** All 14 new migrations are applied, and the edge functions `rapid-task`, `generate-questions` and `grade-written` are deployed.

@@ -1,3 +1,5 @@
+> Phase status and the build plan for these issues: `docs/proctoring/ANTI-CHEATING-PLAN.md`.
+
 # Known issues
 
 Reported by the owner on 4 Dec 2026 while testing. The ranking is the owner's: **Major** first, then **Minor**.
@@ -102,6 +104,9 @@ Likely causes to check:
 >   - the 30 s cooldown folded a repeat into the OLD alert, so it never appeared as new (the group now shows the newest, at the top, "×N since …");
 >   - when Realtime is down, the alert history is re-read every 15 s.
 > - Still open: server-side recording (Phase 3) gives exact segment times, and handles refreshes mid-exam.
+> - **Phase 3 deferred (4 Dec 2026, owner's choice):**
+>   - LiveKit's free plan allows only 60 recording minutes a month and 2 at a time (one student). Server recording needs Ship ($50/mo + ~$0.001/min) plus storage (~0.3–0.5 GB per student-hour).
+>   - Cheaper option for later: record in the browser in 10 s chunks, uploaded during the exam to a private bucket.
 
 Likely causes to check:
 - **Offset measured from the wrong start.** The marker time = event `created_at` − attempt `started_at` (`examlytic_attempt_events`, migration `20261129000800`, line ~50). The **recording starts later** than the attempt (camera / screen permission, upload start), so every marker is shifted by that delay.
@@ -110,6 +115,20 @@ Likely causes to check:
 - The client clock is never compared with the server clock.
 
 ### M3. Lock screen doesn't really lock
+
+> **Status (4 Dec 2026): built (Phase 4), waiting for the owner's test. No database change.**
+> - **Exam Builder → Device checks:** each check is **Block** or **Flag** per exam. They are stored in the `---CONFIG---` payload as `device_checks`.
+>   - Block by default: second monitor, whole screen shared, virtual camera/audio.
+>   - Flag by default: browser (desktop Chrome/Edge), automation tools, virtual machine.
+> - **Diagnostics:** the checks run before the start. A "Block" failure disables *Proceed* until fixed ("Check again"). Sharing a window or tab is refused when "Whole screen shared" is Block.
+> - **During the exam** (`src/services/proctoring/useExamLockdown.js`, `checks.js`, tests in `tests/proctoring-checks.test.js`):
+>   - checks re-run every 15 s and on screen or device changes;
+>   - DevTools or a browser side panel opening is detected (the window-gap method; undocked DevTools can't be seen);
+>   - extension or translator content injected into the page is logged;
+>   - the keyboard is locked in fullscreen on Chrome/Edge (Esc must be held; Alt+Tab, Ctrl+W, Ctrl+T reach the page);
+>   - **a lock screen hides the questions** while fullscreen is off (strict tab mode), DevTools is open (strict), the whole screen isn't shared, or a Block check fails. Its buttons: *Return to fullscreen*, *Share entire screen*, *Check again*.
+> - New events: `SECOND_MONITOR`, `SCREEN_SHARE_NOT_FULL`, `VIRTUAL_DEVICE`, `AUTOMATION_DETECTED`, `DEVTOOLS_OPEN`, `VIRTUAL_MACHINE`, `UNSUPPORTED_BROWSER`, `EXTENSION_ACTIVITY`, `ENVIRONMENT_CHECKED`, `ENVIRONMENT_RESOLVED`.
+> - **Still a web-page limit:** extension shortcuts and macOS Cmd+Tab can't be blocked. They are detected (focus lost, injected content) and hidden behind the lock screen. Only the desktop app (Phase 8) can block them.
 - **Browser extensions still work** during the exam, opened with their keyboard shortcuts.
 - **The developer console opens** with its shortcut (F12 / Ctrl+Shift+I / Cmd+Opt+I / Ctrl+Shift+J).
 - Fullscreen can be left and other apps used. A web page can't block OS shortcuts (Alt+Tab, Cmd+Tab, Win key, Cmd+Space) or browser-level shortcuts.
@@ -144,6 +163,23 @@ Not covered by the app today:
 | M4.14 | **Consent notice** for collecting device / face / voice / typing data isn't shown or stored (DPDP Act 2023) | §13 |
 
 ### M5. Security gaps in our own platform (found by reading the code, 4 Dec 2026)
+
+> **Phase 6 (4 Dec 2026): the background collection is built and pushed (migration `20261208000100_exam_telemetry.sql`, trial `sql-tests/18_*`, 25/25 PASS). The admin panel is built (own design, the owner asked).**
+> - **Consent:** "Enter Exam Room" opens a "Before you start" window listing what is recorded. Agreeing saves the version, time and IP (`attempt_consents`).
+> - **Device snapshot** per page load: browser and client hints, screens, GPU, CPU and memory, timezone and languages, cameras and mics, permissions, IP, a device id kept in the browser, and page-vs-worker mismatches.
+> - **Tick every 15 s** with a sequence number:
+>   - tamper signals (replaced browser functions);
+>   - typing statistics per question: keys, inserted / deleted chars, time on the question, fast bursts, a lot of text after a long pause, machine-even typing;
+>   - fullscreen, focus and the active lock reasons.
+> - **Paste attempts** now keep the pasted text (first 2,000 characters) and its length in `COPY_CUT_PASTE`.
+> - **Admin summary** `admin_attempt_summary_v1(attempt)`: counts, episode time, time away, pastes, typing, tamper, gaps ("checks blocked" = no ticks while other events still arrived), device change, and other students on the same device or IP. It is shown in the **Attempt insights** panel (`src/admin-v2/pages/student-profile/AttemptInsights.jsx`, data `data/insights.js`, mapper `data/mappers/insights.js`) in the Review queue case and the Student profile attempt review.
+
+> **Phase 5 (4 Dec 2026): built and pushed (migration `20261207000100_question_protection.sql`, trial `sql-tests/17_*`, 17/17 PASS). Waiting for the owner's test.**
+> - **M5.3 shuffle:** a new Exam Builder setting, *Shuffle questions and options*. It is on for new exams; existing exams stay off until switched on.
+>   - The server gives each attempt its own question order and an `option_order` per MCQ (seeded by the attempt id, so a refresh keeps the order).
+>   - Options show position labels, but answers save the original letter, so grading, the answer sheet, Results and stats are unchanged.
+> - **M5.5 watermark:** the student's name, roll number and attempt id drift faintly over the question area. (An invisible watermark is still open.)
+> - **M5.7 code guessing:** 10 wrong codes per 10 minutes per student, then "Too many wrong codes, wait N minutes". Wrong codes are kept in `exam_code_misses` (server-only).
 These let a student cheat without any outside tool.
 
 | # | Gap | Where / detail |
