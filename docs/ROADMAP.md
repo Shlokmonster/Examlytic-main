@@ -48,7 +48,8 @@ The plan is in `~/.claude/plans/okay-so-we-are-tidy-puzzle-of-…md`. The DB aud
 | Settings: settings saved in `workspace_settings` (institution, logo in Storage bucket `branding`, timezone, support email, exam defaults, alert preferences); institution name + logo on the student login / exam pages and in PDFs; timezone in PDFs + CSV; Live Monitor alert cooldown + sound; Team = real admins + email invites (admin on first sign-in by verified email, existing students promoted after confirm), remove admin (not yourself / last admin). Decisions: email digest hidden until email exists; no Proctor role yet (roadmap) (migration 20261129001300) | ✅ approved |
 | Dashboard: all widgets on real data, no new database objects (live exams = window covering now or students inside, stat cards, attendance vs pass with a scaling axis, question insights, cheating confirmed, upcoming exams with candidates, result overview as Average score %); light/dark toggle and Invite Students removed from the header, Messages and Language unchanged; notification bell built from real flags (with cooldown), exams starting within an hour, recent submissions and pending reviews, following Settings → Alerts, read state per browser. Demo data: 3 exams live, 6 new scheduled exams | ✅ approved |
 | Switchover + security (Phase 11): `/admin` is the new admin (old links redirect), old admin files removed; `exams.questions` can't be read from the table (students: questions without keys during the attempt, answer sheet after submitting with keys only when results are visible; admins: `admin_get_exam_v1`); student PDF uses marks-based scores; browser Groq key removed; `handle_new_user` / `is_admin` pin `search_path`; Open / Assigned badge on exam cards; assigned-only note in Invite (migration 20261130000100). **User to do:** rotate the Groq key + set it as a Supabase secret, reset the database password | 🧪 waiting for approval |
-| Push + merge `backend-wiring` → `main` | when the user says so |
+| Push `backend-wiring` to GitHub | ✅ pushed 2026-12-02 (not merged) |
+| Merge `backend-wiring` → `main` | when the user says so. Everything left is in `docs/WHATS-LEFT.md` |
 
 Notes:
 - The Groq key is now a Supabase secret (`GROQ_API_KEY`). Rotate it at switchover, because the old `CreateExam` still ships `VITE_GROQ_API_KEY` in the browser.
@@ -88,6 +89,7 @@ Planned and approved by the user on 2026-11-29. **Build this after the current b
 **Until then:** the Students page "Invite Students" button opens the existing join-link + exam-code box (the same one as on the Exams page).
 
 ## Next goals, in order
+> **Out of date (2026-12-02).** Most of the items below are done. The current list of remaining work is in `docs/WHATS-LEFT.md`.
 
 ### 0. Landing page ← current focus
 - No landing page exists today. `/` redirects logged-out users to `/login`. `src/Pages/homepage.jsx` exists but no route uses it.
