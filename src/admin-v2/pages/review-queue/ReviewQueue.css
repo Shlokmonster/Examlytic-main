@@ -188,6 +188,7 @@
 .admin-v2 .v2-case__chip-count { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 
 .admin-v2 .v2-case .v2-reports { margin: var(--space-4) var(--space-6) 0; }
+.admin-v2 .v2-case .v2-insights { margin: var(--space-4) var(--space-6) 0; }
 
 .admin-v2 .v2-case__evidence {
   display: grid;
@@ -274,7 +275,8 @@
   .admin-v2 .v2-case__evidence,
   .admin-v2 .v2-case__decide { padding-left: var(--space-4); padding-right: var(--space-4); }
   .admin-v2 .v2-case__exam,
-  .admin-v2 .v2-case .v2-reports { margin-left: var(--space-4); margin-right: var(--space-4); }
+  .admin-v2 .v2-case .v2-reports,
+  .admin-v2 .v2-case .v2-insights { margin-left: var(--space-4); margin-right: var(--space-4); }
 }
 
 @media (prefers-reduced-motion: reduce) {

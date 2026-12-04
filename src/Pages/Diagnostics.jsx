@@ -17,6 +17,16 @@ import {
 import { MdSpeed } from 'react-icons/md';
 import { SiFirefox, SiSafari, SiOpera } from 'react-icons/si';
 import "../Diagnostics.css";
+import supabase from "../SupabaseClient";
+import { parseExamConfig } from "../utils/examConfig";
+import {
+    CHECK_KEYS,
+    DEVICE_CHECKS,
+    evaluateChecks,
+    resolveDeviceChecks,
+    runEnvironmentChecks,
+    wholeScreenShared,
+} from "../services/proctoring/checks";
 import Navbar from "../Components/common/Navbar";
 
 function Diagnostics() {
@@ -45,12 +55,46 @@ function Diagnostics() {
         internet: { checking: true, passed: false, message: 'Checking network speed...' }
     });
 
+    // Phase 4 device checks: this exam's Block / Flag choices, the results
+    // (null = not checked yet) and whether the whole screen was shared.
+    const [checkPolicy, setCheckPolicy] = useState(() => resolveDeviceChecks(null));
+    const [envResults, setEnvResults] = useState(null);
+    const [wholeScreen, setWholeScreen] = useState(null);
+
+    const runDeviceChecks = async () => {
+        try {
+            setEnvResults(await runEnvironmentChecks());
+        } catch (err) {
+            console.warn('[Diagnostics] device checks failed:', err);
+            setEnvResults({});
+        }
+    };
+
+    useEffect(() => {
+        let cancelled = false;
+        supabase
+            .from('exams')
+            .select('instructions')
+            .eq('id', examCode)
+            .maybeSingle()
+            .then(({ data }) => {
+                if (!cancelled && data) setCheckPolicy(resolveDeviceChecks(parseExamConfig(data.instructions)));
+            });
+        const onScreenChange = () => runDeviceChecks();
+        window.screen?.addEventListener?.('change', onScreenChange);
+        return () => {
+            cancelled = true;
+            window.screen?.removeEventListener?.('change', onScreenChange);
+        };
+    }, [examCode]);
+
     useEffect(() => {
         // Initial setup
         runInitialChecks();
 
         const handleDeviceChange = () => {
             enumerateCameras();
+            runDeviceChecks();
         };
         if (navigator.mediaDevices?.addEventListener) {
             navigator.mediaDevices.addEventListener('devicechange', handleDeviceChange);
@@ -87,6 +131,9 @@ function Diagnostics() {
 
         // 2. Request Camera & Mic Permission
         await requestCameraAndMicPermissions();
+
+        // 2b. Device checks (after the permission, so device names are visible)
+        await runDeviceChecks();
 
         // 3. Network Speed Check in background
         const internetRes = await checkInternetSpeed();
@@ -267,12 +314,21 @@ function Diagnostics() {
         
         try {
             // @ts-ignore
-            const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+            const stream = await navigator.mediaDevices.getDisplayMedia({
+                video: { displaySurface: 'monitor' },
+                monitorTypeSurfaces: 'include',
+                selfBrowserSurface: 'exclude',
+            });
+            const whole = wholeScreenShared(stream.getVideoTracks()[0]?.getSettings?.());
             stream.getTracks().forEach(track => track.stop());
-            
+            setWholeScreen(whole);
+
+            const mustBeWhole = checkPolicy.share_surface === 'block';
             setStatus(prev => ({
                 ...prev,
-                screenShare: { checking: false, passed: true, message: 'Screen sharing verified and active.' }
+                screenShare: whole === false && mustBeWhole
+                    ? { checking: false, passed: false, message: 'Please share your Entire screen, not a window or a tab.' }
+                    : { checking: false, passed: true, message: whole === false ? 'Screen sharing works (only part of the screen was shared; this will be noted).' : 'Screen sharing verified and active.' }
             }));
         } catch (error) {
             console.error("Screen sharing permission denied:", error);
@@ -346,8 +402,16 @@ function Diagnostics() {
         navigate(`/exam/${examCode}`);
     };
 
+    // Device checks against this exam's settings ("Block" stops the start).
+    const evaluation = evaluateChecks(
+        { ...(envResults || {}), share_surface: { ok: wholeScreen } },
+        checkPolicy
+    );
+    const deviceChecksDone = envResults !== null;
+
     // Check if required hardware items passed to enable continuation
-    const canProceed = status.camera.passed && status.microphone.passed && status.screenShare.passed;
+    const canProceed = status.camera.passed && status.microphone.passed && status.screenShare.passed
+        && deviceChecksDone && evaluation.blocking.length === 0;
 
     return (
         <div className="diagnostics-page">
@@ -633,6 +697,54 @@ function Diagnostics() {
                                                 ? `${status.browser.message} — Fullscreen & Tab-Lock armed for exam session.`
                                                 : status.browser.message}
                                         </p>
+                                    </div>
+                                </div>
+
+                                {/* Device checks (Phase 4) */}
+                                <div className={`checklist-item ${deviceChecksDone && evaluation.blocking.length === 0 ? 'status-passed' : 'status-pending'}`}>
+                                    <div className="item-icon-wrapper">
+                                        {!deviceChecksDone ? (
+                                            <FaSpinner className="check-loading-icon spin" />
+                                        ) : evaluation.blocking.length === 0 ? (
+                                            <FaCheckCircle className="check-success-icon" />
+                                        ) : (
+                                            <FaTimesCircle className="check-fail-icon" style={{ color: '#DC2626' }} />
+                                        )}
+                                    </div>
+                                    <div className="item-details">
+                                        <div className="item-header">
+                                            <span className="item-title">Device Checks</span>
+                                            <span className={`item-badge ${deviceChecksDone && evaluation.blocking.length === 0 ? 'badge-passed' : 'badge-pending'}`}>
+                                                {!deviceChecksDone ? 'CHECKING' : evaluation.blocking.length ? 'FIX NEEDED' : evaluation.flagged.length ? 'NOTED' : 'PASSED'}
+                                            </span>
+                                        </div>
+                                        <p className="item-description">
+                                            {!deviceChecksDone
+                                                ? 'Checking screens, camera devices and browser...'
+                                                : evaluation.blocking.length
+                                                    ? 'Fix the items below, then check again.'
+                                                    : evaluation.flagged.length
+                                                        ? 'You can continue. The items below will be noted for your proctor.'
+                                                        : 'One screen, real camera and a supported browser.'}
+                                        </p>
+                                        {deviceChecksDone && (evaluation.blocking.length > 0 || evaluation.flagged.length > 0) && (
+                                            <ul style={{ margin: '8px 0 0', paddingLeft: '18px', fontSize: '0.82rem', lineHeight: 1.5 }}>
+                                                {CHECK_KEYS.filter((k) => evaluation.checks[k].status !== 'pass').map((k) => (
+                                                    <li key={k} style={{ color: evaluation.checks[k].status === 'block' ? '#B91C1C' : '#92400E' }}>
+                                                        <strong>{DEVICE_CHECKS[k].label}:</strong> {DEVICE_CHECKS[k].fix}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        )}
+                                        {deviceChecksDone && evaluation.blocking.length > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={runDeviceChecks}
+                                                style={{ marginTop: '8px', padding: '4px 12px', border: '1px solid #D1D5DB', borderRadius: '6px', background: '#FFFFFF', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer', color: '#374151' }}
+                                            >
+                                                Check again
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
                             </div>

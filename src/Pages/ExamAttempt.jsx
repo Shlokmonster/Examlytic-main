@@ -17,7 +17,13 @@ import {
   flushQueuedExamEvents,
 } from "../services/examActivity";
 import { useWebcamProctoring } from "../services/proctoring/useWebcamProctoring";
-import { resolveExamConfigFlag } from "../utils/examConfig";
+import { useExamLockdown } from "../services/proctoring/useExamLockdown";
+import { DEVICE_CHECKS, resolveDeviceChecks, wholeScreenShared } from "../services/proctoring/checks";
+import LockOverlay from "../Components/exam/LockOverlay";
+import QuestionWatermark from "../Components/exam/QuestionWatermark";
+import { createTypingTracker, deviceSnapshot, tamperSignals } from "../services/proctoring/telemetry";
+import { webglRenderer } from "../services/proctoring/checks";
+import { parseExamConfig, resolveExamConfigFlag } from "../utils/examConfig";
 
 export default function ExamAttempt() {
   const { id: examId } = useParams()
@@ -57,6 +63,23 @@ export default function ExamAttempt() {
   // Webcam checks run in useWebcamProctoring (src/services/proctoring); this
   // only mirrors the exam's webcam_proctoring setting for rendering.
   const [webcamChecksOn, setWebcamChecksOn] = useState(true);
+  // Phase 4 lockdown: the exam's Block / Flag choice per device check, strict
+  // tab mode (fullscreen + keyboard lock + DevTools block), and the share state:
+  // pending (not asked yet) | whole | partial (a window / tab) | none (declined
+  // or stopped) | unknown (the browser doesn't say what was shared).
+  const [devicePolicy, setDevicePolicy] = useState(() => resolveDeviceChecks(null));
+  const [strictTabsOn, setStrictTabsOn] = useState(true);
+  const [shareState, setShareState] = useState('pending');
+  // Phase 5: name (+ roll no) shown in the question watermark.
+  const [watermarkWho, setWatermarkWho] = useState('');
+  // Phase 6: typing statistics per question (sent with each telemetry tick).
+  const typingRef = useRef(createTypingTracker());
+  const currentQuestionIdRef = useRef(null);
+  const activeQuestionId = questions[currentQuestionIndex]?.id || null;
+  useEffect(() => {
+    // Time on each question.
+    if (activeQuestionId) typingRef.current.question(activeQuestionId, Date.now());
+  }, [activeQuestionId]);
   const [flags, setFlags] = useState([]);
   const [flaggedQuestions, setFlaggedQuestions] = useState({});
   const [notes, setNotes] = useState('');
@@ -147,6 +170,8 @@ export default function ExamAttempt() {
     strictTabsRef.current = resolveExamConfigFlag(exam, 'strict_tabs')
     webcamProctoringRef.current = resolveExamConfigFlag(exam, 'webcam_proctoring')
     setWebcamChecksOn(webcamProctoringRef.current)
+    setStrictTabsOn(strictTabsRef.current)
+    setDevicePolicy(resolveDeviceChecks(parseExamConfig(exam?.instructions)))
   }, [exam])
 
   // Replay locally queued events when connectivity returns.
@@ -254,6 +279,17 @@ export default function ExamAttempt() {
     onEpisodeStart: handleEpisodeStart,
     onEpisodeEnd: handleEpisodeEnd,
   });
+
+  // Phase 4: device checks, DevTools, extensions, keyboard lock (during the exam).
+  const logLockdownEvent = useCallback((type, details) => logExamEvent(type, details, activityCtx()), []);
+  const lockdown = useExamLockdown({
+    enabled: isExamLoaded,
+    policy: devicePolicy,
+    strict: strictTabsOn,
+    log: logLockdownEvent,
+  });
+  const lockdownBlockersRef = useRef([]);
+  lockdownBlockersRef.current = lockdown.blockers;
 
   // Run face detection
 
@@ -384,6 +420,128 @@ export default function ExamAttempt() {
   }, [recordingUrl]);
 
   // Initialize LiveKit connection with reconnection logic
+  // Start (or redo) the screen share and publish it to the exam room.
+  // reuse: keep an already active share (first start). Without it (the lock
+  // screen's "Share entire screen" button) the student picks again and the
+  // old share is replaced. Whether the WHOLE screen was shared is checked
+  // here (Exam Builder → Device checks → "Whole screen shared").
+  const startScreenShareRef = useRef(null);
+  const devicePolicyRef = useRef(devicePolicy);
+  useEffect(() => {
+    devicePolicyRef.current = devicePolicy;
+  }, [devicePolicy]);
+  const startScreenShare = async (room, { reuse = false } = {}) => {
+    const ctx = activityCtx();
+    try {
+      let stream = reuse ? screenStreamRef.current : null;
+      if (!stream || stream.getVideoTracks().length === 0 || !stream.active) {
+        const constraints = {
+          video: {
+            displaySurface: 'monitor',
+            logicalSurface: true,
+            width: { ideal: 1280, max: 1280 },
+            height: { ideal: 720, max: 720 },
+            frameRate: { ideal: 10, max: 15 }
+          },
+          audio: false,
+          // Chrome / Edge: offer whole screens, never this exam tab itself.
+          monitorTypeSurfaces: 'include',
+          selfBrowserSurface: 'exclude',
+          surfaceSwitching: 'exclude',
+        };
+
+        beginNativePrompt();
+        const fresh = await navigator.mediaDevices.getDisplayMedia(constraints).finally(endNativePrompt).catch(err => {
+          console.warn('[LiveKit] Screen sharing dismissed or not permitted:', err);
+          void logExamEvent('SCREEN_SHARE_DECLINED', {
+            message: 'Screen sharing was dismissed or not permitted',
+            error: err?.name || String(err),
+          }, ctx);
+          return null;
+        });
+        if (!fresh) {
+          // Keep a share that is still running (a re-share was cancelled).
+          const current = screenStreamRef.current;
+          if (!current?.active) setShareState('none');
+          return;
+        }
+
+        // Replace the previous share (the lock screen's "Share entire screen").
+        const old = screenStreamRef.current;
+        if (old && old !== fresh) {
+          const oldTrack = old.getVideoTracks()[0];
+          if (oldTrack && room?.localParticipant) {
+            try {
+              await room.localParticipant.unpublishTrack(oldTrack);
+            } catch (unpubErr) {
+              console.warn('[LiveKit] Could not unpublish the old screen share:', unpubErr);
+            }
+          }
+          // stop() doesn't fire "ended", so this isn't logged as stopped.
+          stopAllTracks(old);
+        }
+        stream = fresh;
+        screenStreamRef.current = stream;
+      }
+
+      if (stream && stream.getVideoTracks().length > 0) {
+        setIsScreenSharing(true);
+        setConnectionStatus('Screen sharing active');
+
+        const videoTrack = stream.getVideoTracks()[0];
+        if (room?.localParticipant) {
+          await room.localParticipant.publishTrack(videoTrack, { name: 'screen-share', source: Track.Source.ScreenShare });
+        }
+
+        const shareSettings = videoTrack.getSettings?.() || {};
+        void logExamEvent('SCREEN_SHARE_STARTED', {
+          display_surface: shareSettings.displaySurface || null,
+          width: shareSettings.width || null,
+          height: shareSettings.height || null,
+          label: videoTrack.label || null,
+        }, ctx);
+        const whole = wholeScreenShared(shareSettings);
+        setShareState(whole === null ? 'unknown' : whole ? 'whole' : 'partial');
+        if (whole === false) {
+          const mode = devicePolicyRef.current?.share_surface || DEVICE_CHECKS.share_surface.default;
+          void logExamEvent(DEVICE_CHECKS.share_surface.event, {
+            check: 'share_surface',
+            mode,
+            enforced: mode === 'block',
+            detail: { display_surface: shareSettings.displaySurface },
+          }, ctx);
+        }
+        // The OS or browser can pause a share without ending it.
+        videoTrack.onmute = () => {
+          if (isDisposedRef.current) return;
+          void logExamEvent('SCREEN_SHARE_PAUSED', { message: 'Screen share stopped sending video' }, ctx);
+        };
+        videoTrack.onunmute = () => {
+          if (isDisposedRef.current) return;
+          void logExamEvent('SCREEN_SHARE_RESUMED', { message: 'Screen share is sending video again' }, ctx);
+        };
+
+        videoTrack.onended = () => {
+          console.log('[LiveKit] Screen sharing track ended');
+          setIsScreenSharing(false);
+          setShareState('none');
+          setConnectionStatus('Screen sharing ended by user');
+          if (!isDisposedRef.current) {
+            void logExamEvent('SCREEN_SHARE_STOPPED', {
+              message: 'Screen sharing stopped by the user',
+            }, ctx);
+          }
+          stopAllTracks(stream);
+        };
+      }
+    } catch (err) {
+      console.warn('[LiveKit] Screen share setup note (camera feed active):', err);
+    }
+  };
+  useEffect(() => {
+    startScreenShareRef.current = startScreenShare;
+  });
+
   const setupPeerConnection = useCallback(async () => {
     if (reconnectAttempts.current >= maxReconnectAttempts) {
       setConnectionStatus('Failed to connect after multiple attempts. Please refresh the page.');
@@ -458,88 +616,7 @@ export default function ExamAttempt() {
       }
 
       // 3. Start screen share and publish track (non-blocking)
-      try {
-        let stream = screenStreamRef.current;
-        if (!stream || stream.getVideoTracks().length === 0 || !stream.active) {
-          const constraints = {
-            video: {
-              displaySurface: 'monitor',
-              logicalSurface: true,
-              width: { ideal: 1280, max: 1280 },
-              height: { ideal: 720, max: 720 },
-              frameRate: { ideal: 10, max: 15 }
-            },
-            audio: false
-          };
-
-          beginNativePrompt();
-          stream = await navigator.mediaDevices.getDisplayMedia(constraints).finally(endNativePrompt).catch(err => {
-            console.warn('[LiveKit] Screen sharing dismissed or not permitted:', err);
-            void logExamEvent('SCREEN_SHARE_DECLINED', {
-              message: 'Screen sharing was dismissed or not permitted',
-              error: err?.name || String(err),
-            }, {
-              attemptId: examAttemptIdRef.current,
-              studentId: studentIdRef.current,
-              examId: examIdRef.current,
-            });
-            return null;
-          });
-
-          if (stream) {
-            screenStreamRef.current = stream;
-          }
-        }
-
-        if (stream && stream.getVideoTracks().length > 0) {
-          setIsScreenSharing(true);
-          setConnectionStatus('Screen sharing active');
-
-          const videoTrack = stream.getVideoTracks()[0];
-          await room.localParticipant.publishTrack(videoTrack, { name: 'screen-share', source: Track.Source.ScreenShare });
-
-          // What was shared (whole screen / window / tab); enforced later per exam.
-          const shareCtx = {
-            attemptId: examAttemptIdRef.current,
-            studentId: studentIdRef.current,
-            examId: examIdRef.current,
-          };
-          const shareSettings = videoTrack.getSettings?.() || {};
-          void logExamEvent('SCREEN_SHARE_STARTED', {
-            display_surface: shareSettings.displaySurface || null,
-            width: shareSettings.width || null,
-            height: shareSettings.height || null,
-            label: videoTrack.label || null,
-          }, shareCtx);
-          // The OS or browser can pause a share without ending it.
-          videoTrack.onmute = () => {
-            if (isDisposedRef.current) return;
-            void logExamEvent('SCREEN_SHARE_PAUSED', { message: 'Screen share stopped sending video' }, shareCtx);
-          };
-          videoTrack.onunmute = () => {
-            if (isDisposedRef.current) return;
-            void logExamEvent('SCREEN_SHARE_RESUMED', { message: 'Screen share is sending video again' }, shareCtx);
-          };
-
-          videoTrack.onended = () => {
-            console.log('[LiveKit] Screen sharing track ended');
-            setIsScreenSharing(false);
-            setConnectionStatus('Screen sharing ended by user');
-            if (!isDisposedRef.current) {
-              void logExamEvent('SCREEN_SHARE_STOPPED', {
-                message: 'Screen sharing stopped by the user',
-              }, {
-                attemptId: examAttemptIdRef.current,
-                studentId: studentIdRef.current,
-                examId: examIdRef.current,
-              });
-            }
-            stopAllTracks(stream);
-          };
-        }
-      } catch (err) {
-        console.warn('[LiveKit] Screen share setup note (camera feed active):', err);
-      }
+      await startScreenShareRef.current?.(room, { reuse: true });
 
     } catch (error) {
       console.error('Error initializing LiveKit:', error);
@@ -701,9 +778,16 @@ export default function ExamAttempt() {
         // 20261205000100) may open locked exams and retake submitted ones.
         const { data: userProfile } = await supabase
           .from('users')
-          .select('role, is_tester')
+          .select('role, is_tester, user_name, email, roll_no')
           .eq('id', user.id)
           .maybeSingle();
+        // Watermark over the questions: who is looking at them (a photo or a
+        // screenshot of the questions shows the student and the attempt).
+        setWatermarkWho(
+          [userProfile?.user_name || user.user_metadata?.full_name || userProfile?.email || user.email, userProfile?.roll_no]
+            .filter(Boolean)
+            .join(' · ')
+        );
         const isUserAdmin = userProfile?.role === 'admin';
         const canRetake = isUserAdmin || userProfile?.is_tester === true;
 
@@ -952,13 +1036,29 @@ export default function ExamAttempt() {
         }
 
         // Format and set questions
-        const formattedQuestions = examData.questions.map((q, index) => ({
-          id: q.id || `q-${index}`,
-          question_text: q.question || q.question_text || '',
-          options: q.type === 'mcq' ? [q.optionA, q.optionB, q.optionC, q.optionD].filter(Boolean) : (q.options || []),
-          marks: q.marks || 1,
-          type: q.type || 'mcq',
-        }));
+        // MCQ options are { key, text }: `key` is the letter saved as the
+        // answer. With "Shuffle questions and options" the server sends the
+        // questions in this attempt's order and an option_order per MCQ
+        // (migration 20261207000100); the page shows the options in that
+        // order with position labels A-D, but saves the ORIGINAL letter, so
+        // grading is unchanged. Without it, letters follow the position (as before).
+        const formattedQuestions = examData.questions.map((q, index) => {
+          let options = q.options || [];
+          if (q.type === 'mcq') {
+            const order = Array.isArray(q.option_order) && q.option_order.length ? q.option_order : null;
+            options = order
+              ? order.filter((k) => q[`option${k}`]).map((k) => ({ key: k, text: q[`option${k}`] }))
+              : [q.optionA, q.optionB, q.optionC, q.optionD].filter(Boolean)
+                  .map((text, i) => ({ key: String.fromCharCode(65 + i), text }));
+          }
+          return {
+            id: q.id || `q-${index}`,
+            question_text: q.question || q.question_text || '',
+            options,
+            marks: q.marks || 1,
+            type: q.type || 'mcq',
+          };
+        });
         setQuestions(formattedQuestions);
         
         // Re-initialize answers if not loaded from active attempt
@@ -1083,6 +1183,56 @@ export default function ExamAttempt() {
     pingHeartbeat();
     const interval = setInterval(pingHeartbeat, 15000);
     return () => clearInterval(interval);
+  }, [examAttemptId]);
+
+  // Telemetry (Phase 6, migration 20261208000100): one device snapshot per
+  // page load, then a numbered tick every 15 s with tamper signals and the
+  // typing statistics. If ticks stop while other events still arrive, the
+  // admin summary shows "checks blocked". Never blocks or breaks the exam.
+  useEffect(() => {
+    if (!examAttemptId) return undefined;
+    const session =
+      typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `s-${Date.now().toString(36)}`;
+    let seq = 0;
+    let stopped = false;
+    const send = async (kind, n, payload) => {
+      if (stopped) return;
+      const { error } = await supabase.rpc('record_attempt_telemetry_v1', {
+        p_attempt_id: examAttemptId,
+        p_session: session,
+        p_kind: kind,
+        p_seq: n,
+        p_payload: payload,
+        p_client_at: new Date().toISOString(),
+      });
+      // Older database without the function: stop trying.
+      if (error && (error.code === 'PGRST202' || error.code === '42883')) stopped = true;
+    };
+    const tick = () => {
+      try {
+        seq += 1;
+        const blockers = lockdownBlockersRef.current || [];
+        send('tick', seq, {
+          tamper: tamperSignals(window),
+          typing: typingRef.current.summary(Date.now()),
+          hidden: document.hidden,
+          focused: document.hasFocus(),
+          fullscreen: Boolean(document.fullscreenElement),
+          blockers: blockers.map((b) => b.key),
+        }).catch(() => {});
+      } catch (err) {
+        console.warn('[Telemetry] tick skipped:', err);
+      }
+    };
+    deviceSnapshot({ webglRenderer })
+      .then((snap) => send('snapshot', 0, snap))
+      .catch(() => {});
+    const interval = setInterval(tick, 15000);
+    return () => {
+      clearInterval(interval);
+      tick(); // the last numbers before leaving / submitting
+      stopped = true;
+    };
   }, [examAttemptId]);
 
   // Messages from the proctor (Live Monitor): warnings, notes, or "exam ended".
@@ -1247,7 +1397,18 @@ export default function ExamAttempt() {
 
     const handleCopyCutPaste = (e) => {
       e.preventDefault();
-      emit('COPY_CUT_PASTE', { type: e.type, message: `Clipboard action: ${e.type}` }, 1000);
+      // For a paste, keep what they tried to paste (for the reviewer).
+      let pasted = null;
+      if (e.type === 'paste') {
+        try {
+          const text = e.clipboardData?.getData('text') || '';
+          pasted = { pasted_length: text.length, pasted_text: text.slice(0, 2000) };
+        } catch {
+          pasted = null;
+        }
+        typingRef.current.input({ questionId: currentQuestionIdRef.current, inputType: 'insertFromPaste', length: pasted?.pasted_length || 0, at: Date.now() });
+      }
+      emit('COPY_CUT_PASTE', { type: e.type, message: `Clipboard action: ${e.type}`, ...(pasted || {}) }, 1000);
     };
 
     const handleKeyDown = (e) => {
@@ -1884,6 +2045,7 @@ export default function ExamAttempt() {
 
   
   const currentQuestion = questions[currentQuestionIndex] || {}
+  currentQuestionIdRef.current = currentQuestion.id || null;
 
   if (isLoading) return <Loader fullPage message="Loading exam content..." />;
   if (isSubmitting) {
@@ -2809,6 +2971,26 @@ export default function ExamAttempt() {
         </div>
       )}
 
+      {/* Phase 4: hides the exam while something set to "Block" isn't fixed. */}
+      <LockOverlay
+        items={isExamLoaded && !isSubmitting ? [
+          ...(strictTabsOn && !isFullscreenLocked ? [{
+            key: 'fullscreen',
+            label: 'Fullscreen is off',
+            fix: 'The exam must stay in fullscreen.',
+            action: { label: 'Return to fullscreen', onClick: requestFullscreenLock },
+          }] : []),
+          ...(devicePolicy.share_surface === 'block' && (shareState === 'partial' || shareState === 'none') ? [{
+            key: 'share',
+            label: shareState === 'partial' ? 'Only part of your screen is shared' : 'Your screen is not shared',
+            fix: DEVICE_CHECKS.share_surface.fix,
+            action: { label: 'Share entire screen', onClick: () => startScreenShare(roomRef.current) },
+          }] : []),
+          ...lockdown.blockers,
+        ] : []}
+        onRecheck={lockdown.recheck}
+      />
+
       {/* Three Column Grid Workspace */}
       <main className="exam-grid-new">
         {/* Left Column */}
@@ -2891,7 +3073,8 @@ export default function ExamAttempt() {
         </section>
 
         {/* Center Main Workspace */}
-        <section className="question-workspace-card">
+        <section className="question-workspace-card" style={{ position: 'relative' }}>
+          <QuestionWatermark text={[watermarkWho, examAttemptId ? `#${String(examAttemptId).slice(0, 8)}` : ''].filter(Boolean).join(' · ')} />
           <div className="workspace-header">
             <div className="question-index-pill">
               QUESTION {currentQuestionIndex + 1} OF {questions.length}
@@ -2924,16 +3107,17 @@ export default function ExamAttempt() {
           {currentQuestion.type === 'mcq' ? (
             <div className="options-stack">
               {currentQuestion.options?.map((opt, oidx) => {
-                const letter = String.fromCharCode(65 + oidx);
-                const selected = answers[currentQuestion.id] === letter;
+                // Shown label = position; saved value = the option's own letter.
+                const label = String.fromCharCode(65 + oidx);
+                const selected = answers[currentQuestion.id] === opt.key;
                 return (
                   <div 
-                    key={oidx} 
+                    key={opt.key} 
                     className={`custom-option-card ${selected ? 'selected' : ''}`}
-                    onClick={() => handleOptionChange(currentQuestion.id, letter)}
+                    onClick={() => handleOptionChange(currentQuestion.id, opt.key)}
                   >
-                    <div className="option-letter-badge">{letter}</div>
-                    <span className="option-text-display">{opt}</span>
+                    <div className="option-letter-badge">{label}</div>
+                    <span className="option-text-display">{opt.text}</span>
                     <div className="custom-radio-circle">
                       {selected && <div className="custom-radio-inner" />}
                     </div>
@@ -2946,7 +3130,18 @@ export default function ExamAttempt() {
               className="custom-textarea-answer"
               placeholder="Type your notes or response details here..."
               value={answers[currentQuestion.id] || ''}
-              onChange={e => handleOptionChange(currentQuestion.id, e.target.value)}
+              onChange={e => {
+                const before = (answers[currentQuestion.id] || '').length;
+                const after = e.target.value.length;
+                const inputType = e.nativeEvent?.inputType || (after < before ? 'deleteContentBackward' : 'insertText');
+                typingRef.current.input({
+                  questionId: currentQuestion.id,
+                  inputType,
+                  length: Math.abs(after - before),
+                  at: Date.now(),
+                });
+                handleOptionChange(currentQuestion.id, e.target.value);
+              }}
             />
           )}
 

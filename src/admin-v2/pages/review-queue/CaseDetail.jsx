@@ -11,6 +11,7 @@ import { relativeTime } from '../../utils/time';
 import { rosterLabel } from '../../utils/roster';
 import RecordingPlayer from '../student-profile/RecordingPlayer';
 import AdminReports from '../student-profile/AdminReports';
+import AttemptInsights from '../student-profile/AttemptInsights';
 import { REVIEW_LABEL, REVIEW_OPTIONS, integrityTone } from '../student-profile/summary';
 
 const fmtDate = (iso) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
@@ -86,6 +87,8 @@ export default function CaseDetail({ item, onDecide, onReopen, position }) {
         maxSeconds={attempt.recording_duration || attempt.duration_minutes * 60}
         onJump={hasRecording ? (s) => setTime(Math.max(0, s - 3)) : undefined}
       />
+
+      <AttemptInsights attemptId={attempt.id} />
 
       <section className="v2-case__evidence">
         <RecordingPlayer

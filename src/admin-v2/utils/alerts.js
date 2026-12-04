@@ -15,6 +15,15 @@ export const ALERT_TYPES = {
   // The webcam checks couldn't run (camera off or frozen, models not loaded).
   DETECTION_STALLED: { label: 'Camera checks paused', category: 'ai', severity: 'warning' },
   COPY_CUT_PASTE: { label: 'Copy / paste attempt', category: 'browser', severity: 'warning' },
+  // Device checks / lockdown (src/services/proctoring/checks.js, useExamLockdown.js)
+  SECOND_MONITOR: { label: 'Second monitor connected', category: 'browser', severity: 'danger' },
+  SCREEN_SHARE_NOT_FULL: { label: 'Shared only part of the screen', category: 'browser', severity: 'danger' },
+  VIRTUAL_DEVICE: { label: 'Virtual camera or audio', category: 'browser', severity: 'danger' },
+  AUTOMATION_DETECTED: { label: 'Automation tool detected', category: 'browser', severity: 'danger' },
+  DEVTOOLS_OPEN: { label: 'DevTools or side panel opened', category: 'browser', severity: 'danger' },
+  VIRTUAL_MACHINE: { label: 'Virtual machine', category: 'browser', severity: 'warning' },
+  UNSUPPORTED_BROWSER: { label: 'Unsupported browser', category: 'browser', severity: 'warning' },
+  EXTENSION_ACTIVITY: { label: 'Browser extension activity', category: 'browser', severity: 'warning' },
   // Written by the proctor from Live Monitor (admin RPCs)
   PROCTOR_FLAGGED: { label: 'Flagged by proctor', category: 'proctor', severity: 'danger' },
   PROCTOR_WARNING: { label: 'Warning sent', category: 'proctor', severity: 'warning' },

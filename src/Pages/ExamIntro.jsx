@@ -24,6 +24,7 @@ import "../ExamIntro.css";
 import Loader from "../Components/common/Loader";
 import { getDisplayInstructions } from "../utils/examConfig";
 import Navbar from "../Components/common/Navbar";
+import { CONSENT_ITEMS, CONSENT_VERSION } from "../services/proctoring/telemetry";
 
 export default function ExamIntro() {
   const { id } = useParams();
@@ -32,6 +33,10 @@ export default function ExamIntro() {
   const [startingExam, setStartingExam] = useState(false);
   const [_userProfile, setUserProfile] = useState(null);
   const [showTechModal, setShowTechModal] = useState(false);
+  // Consent (Phase 6): shown before entering; saved with its version and time.
+  const [showConsent, setShowConsent] = useState(false);
+  const [consentChecked, setConsentChecked] = useState(false);
+  const [consentError, setConsentError] = useState('');
   // Each student gets one attempt. If it's already submitted, say so here
   // instead of letting "Enter Exam Room" silently bounce to the done page.
   const [submittedAt, setSubmittedAt] = useState(null);
@@ -74,6 +79,21 @@ export default function ExamIntro() {
   }, [id]);
 
   const handleStart = () => {
+    setConsentChecked(false);
+    setConsentError('');
+    setShowConsent(true);
+  };
+
+  const acceptAndStart = async () => {
+    setConsentError('');
+    const { error } = await supabase.rpc('record_exam_consent_v1', { p_exam_id: id, p_version: CONSENT_VERSION });
+    // A database without migration 20261208000100 has no such function:
+    // let the student in rather than blocking the exam.
+    if (error && error.code !== 'PGRST202' && error.code !== '42883') {
+      setConsentError('Could not save your agreement. Check your connection and try again.');
+      return;
+    }
+    setShowConsent(false);
     setStartingExam(true);
     setTimeout(() => {
       if (id) navigate(`/exam/${id}/attempt`);
@@ -285,6 +305,45 @@ export default function ExamIntro() {
           )}
         </div>
       </footer>
+
+      {/* Consent before the exam */}
+      {showConsent && (
+        <div className="tech-modal-overlay" onClick={() => setShowConsent(false)}>
+          <div className="tech-modal-content" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="consent-title">
+            <div className="tech-modal-header">
+              <h3 id="consent-title">Before you start</h3>
+              <button className="close-modal-btn" onClick={() => setShowConsent(false)} aria-label="Close">&times;</button>
+            </div>
+            <div className="tech-modal-body">
+              <div className="req-section">
+                <h4>What this exam records</h4>
+                <ul>
+                  {CONSENT_ITEMS.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer', fontSize: 14, color: '#1e293b' }}>
+                <input
+                  type="checkbox"
+                  checked={consentChecked}
+                  onChange={(e) => setConsentChecked(e.target.checked)}
+                  style={{ marginTop: 3 }}
+                />
+                <span>I understand and agree to be monitored this way during this exam.</span>
+              </label>
+              {consentError && <p style={{ color: '#dc2626', fontSize: 13, marginTop: 10 }}>{consentError}</p>}
+            </div>
+            <div className="tech-modal-footer">
+              <button className="btn-close-modal-footer" onClick={() => setShowConsent(false)}>Cancel</button>
+              <button className="btn-enter-room active" disabled={!consentChecked} style={{ opacity: consentChecked ? 1 : 0.5 }} onClick={acceptAndStart}>
+                Agree and enter
+                <FaArrowRight className="arrow-icon" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Technical Requirements Modal */}
       {showTechModal && (

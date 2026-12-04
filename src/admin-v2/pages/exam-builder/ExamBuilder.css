@@ -448,6 +448,18 @@
   line-height: 1.5;
 }
 
+/* Device checks: one row per check, label left, Block / Flag right (same text as v2-toggle). */
+.admin-v2 .v2-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.admin-v2 .v2-check-row__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.admin-v2 .v2-check-row__label { font-size: var(--fs-body-2); font-weight: var(--fw-medium); color: var(--color-black); }
+.admin-v2 .v2-check-row__desc { font-size: var(--fs-body-3); font-weight: var(--fw-regular); color: var(--text-secondary); line-height: 1.4; }
+.admin-v2 .v2-check-row__mode { flex: none; }
+
 /* Published dialog link */
 .admin-v2 .v2-published__monitor { margin-top: var(--space-4); }
 

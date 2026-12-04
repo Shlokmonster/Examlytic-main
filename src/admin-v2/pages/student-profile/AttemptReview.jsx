@@ -7,6 +7,7 @@ import { eventExtra } from '../../data/mappers/reviews';
 import RecordingPlayer from './RecordingPlayer';
 import AnswersPanel from './AnswersPanel';
 import AdminReports from './AdminReports';
+import AttemptInsights from './AttemptInsights';
 import { RESULT_META, REVIEW_LABEL, REVIEW_OPTIONS, integrityTone } from './summary';
 
 const FILTERS = [
@@ -78,6 +79,8 @@ export default function AttemptReview({ attempt, onClose, onSaveReview, onDownlo
             maxSeconds={attempt.recording_duration || attempt.duration_minutes * 60}
             onJump={hasRecording ? (s) => setTime(Math.max(0, s - 3)) : undefined}
           />
+
+          <AttemptInsights attemptId={attempt.id} />
 
           <div className="v2-review__answers">
             <div className="v2-review__answer-stats">

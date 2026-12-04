@@ -58,6 +58,13 @@ function Examcode() {
             let examId = null;
             let availability = null;
             if (!rpcError) {
+                // 10 wrong codes in 10 minutes (migration 20261207000100).
+                if (found?.availability === 'rate_limited') {
+                    const minutes = Math.max(1, Math.ceil((Number(found.retry_after_seconds) || 60) / 60));
+                    setIsLoading(false);
+                    setError(`Too many wrong codes. Please wait ${minutes} minute${minutes === 1 ? '' : 's'} and try again.`);
+                    return;
+                }
                 if (!found?.found) {
                     setIsLoading(false);
                     setError("Exam code not found. Please double-check and try again.");

@@ -681,6 +681,7 @@
     border-top: 1px solid #E2E8F0;
     display: flex;
     justify-content: flex-end;
+    gap: 0.75rem;
     background-color: #F8FAFC;
 }
 
