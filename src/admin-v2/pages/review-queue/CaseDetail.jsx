@@ -6,6 +6,7 @@ import { formatDuration } from '../../components/useNow';
 import { ADMIN_V2_BASE } from '../../layout/navItems';
 import { PRIORITY, flagBreakdown } from '../../data/reviews';
 import { alertInfo } from '../../utils/alerts';
+import { eventExtra } from '../../data/mappers/reviews';
 import { relativeTime } from '../../utils/time';
 import { rosterLabel } from '../../utils/roster';
 import RecordingPlayer from '../student-profile/RecordingPlayer';
@@ -114,7 +115,10 @@ export default function CaseDetail({ item, onDecide, onReopen, position }) {
                     title={hasRecording ? 'Jump to this moment' : undefined}
                   >
                     <span className={`v2-alert__dot v2-alert__dot--${info.severity}`} aria-hidden="true" />
-                    <span className="v2-review__event-label">{info.label}</span>
+                    <span className="v2-review__event-label">
+                      {info.label}
+                      {eventExtra(e) && <small> · {eventExtra(e)}</small>}
+                    </span>
                     <span className="v2-review__event-time">{formatDuration(e.offset_seconds)}</span>
                   </button>
                 </li>

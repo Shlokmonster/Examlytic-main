@@ -78,13 +78,16 @@ export function toLiveAlert(event, examId, sessionsByAttempt) {
   if (!event || !ALERT_TYPES[event.type]) return null;
   const session = event.examAttemptId ? sessionsByAttempt.get(event.examAttemptId) : null;
   const eventExam = event.examId || session?.exam_id || null;
-  if (eventExam !== examId || !session) return null;
+  // A student who just started may not be in the (polled) sessions list yet.
+  // Show the alert right away; the page refetches sessions for the name.
+  if (eventExam !== examId || !event.examAttemptId) return null;
   return {
     id: event.dedupeKey || `${event.source}:${event.id}`,
     exam_id: examId,
     attempt_id: event.examAttemptId,
     student_id: event.studentId,
-    user_name: session.user_name,
+    user_name: session?.user_name || event.userName || 'Student',
+    unknown_session: !session,
     type: event.type,
     created_at: event.createdAt,
     isNew: true,

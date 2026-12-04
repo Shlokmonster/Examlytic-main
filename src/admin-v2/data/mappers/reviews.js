@@ -58,6 +58,10 @@ function previousReview(p) {
 
 /**
  * examlytic_attempt_events JSON -> [{ id, type, offset_seconds, created_at }].
+ * offset_seconds is measured from the recording start (when the attempt has a
+ * RECORDING_STARTED log; migration 20261206000100), else from the attempt start.
+ * duration_seconds: how long a webcam episode / tab switch lasted (or null).
+ * before_recording: it happened before the recording started (shown at 0:00).
  * Admin reports (PROCTOR_FLAGGED) also carry { note, reported_by, previous_review }.
  */
 export function mapEvents(list) {
@@ -65,11 +69,30 @@ export function mapEvents(list) {
     id: e.id,
     type: e.type,
     offset_seconds: Math.max(0, Number(e.offset_seconds) || 0),
+    duration_seconds: Number(e.duration_seconds) > 0 ? Number(e.duration_seconds) : null,
+    before_recording: e.before_recording === true,
     created_at: e.created_at,
     note: e.note || '',
     reported_by: e.reported_by || null,
     previous_review: previousReview(e.previous_review),
   }));
+}
+
+/** 4.2 -> "4.2 s", 95 -> "1:35". */
+export function formatLasted(seconds) {
+  const s = Number(seconds);
+  if (!Number.isFinite(s) || s <= 0) return '';
+  if (s < 60) return `${Math.round(s * 10) / 10} s`;
+  const r = Math.round(s);
+  return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`;
+}
+
+/** Short extra text for an event in the lists: "lasted 4.2 s", "before recording". */
+export function eventExtra(e) {
+  const parts = [];
+  if (e?.duration_seconds) parts.push(`lasted ${formatLasted(e.duration_seconds)}`);
+  if (e?.before_recording) parts.push('before recording');
+  return parts.join(' · ');
 }
 
 /** Admin reports of an attempt, oldest first. */

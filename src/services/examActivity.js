@@ -14,12 +14,17 @@
  *   4. queue is flushed on `online`, on visibility returning, and before the
  *      next event insert.
  *
+ * Webcam AI flags (`exam_flags`) go through `logExamFlag`, with the same
+ * retry + offline queue (a separate queue key).
+ *
  * Logging must never block exam submission or throw into the UI.
  */
 import supabase from "../SupabaseClient";
 
 export const EXAM_LOGS_TABLE = "exam_logs";
+export const EXAM_FLAGS_TABLE = "exam_flags";
 export const QUEUE_STORAGE_KEY = "examlytic.pendingExamEvents.v1";
+export const FLAG_QUEUE_STORAGE_KEY = "examlytic.pendingExamFlags.v1";
 
 const MAX_QUEUE = 200;
 const MAX_PENDING_ATTEMPT_EVENTS = 50;
@@ -42,25 +47,25 @@ const isNonRetryable = (error) => {
   return ["23503", "42501", "401", "403"].includes(String(error.code));
 };
 
-function readQueue() {
+function readQueue(key = QUEUE_STORAGE_KEY) {
   try {
-    const raw = localStorage.getItem(QUEUE_STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((row) => row && row.event_type) : [];
+    return Array.isArray(parsed) ? parsed.filter((row) => row && (row.event_type || row.flag_type)) : [];
   } catch (err) {
     console.warn("[examActivity] Could not read offline queue:", err);
     return [];
   }
 }
 
-function writeQueue(rows) {
+function writeQueue(rows, key = QUEUE_STORAGE_KEY) {
   try {
     if (!rows.length) {
-      localStorage.removeItem(QUEUE_STORAGE_KEY);
+      localStorage.removeItem(key);
       return;
     }
-    localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(rows.slice(-MAX_QUEUE)));
+    localStorage.setItem(key, JSON.stringify(rows.slice(-MAX_QUEUE)));
   } catch (err) {
     console.warn("[examActivity] Could not persist offline queue:", err);
   }
@@ -70,10 +75,27 @@ export function getQueuedExamEventCount() {
   return readQueue().length;
 }
 
+// The table has no queued_at column: record it inside the JSON details so the
+// row stays insertable when the queue is replayed.
 function queueExamLog(row) {
   const queue = readQueue();
-  queue.push({ ...row, queued_at: new Date().toISOString() });
+  const queuedAt = new Date().toISOString();
+  queue.push({ ...row, event_details: { ...(row.event_details || {}), queued_at: queuedAt } });
   writeQueue(queue);
+}
+
+function queueExamFlag(row) {
+  const queue = readQueue(FLAG_QUEUE_STORAGE_KEY);
+  const queuedAt = new Date().toISOString();
+  queue.push({ ...row, metadata: { ...(row.metadata || {}), queued_at: queuedAt } });
+  writeQueue(queue, FLAG_QUEUE_STORAGE_KEY);
+}
+
+// Rows queued by older builds carry a top-level queued_at the table rejects.
+function withoutQueuedAt(row) {
+  if (!row || !("queued_at" in row)) return row;
+  const { queued_at: _queuedAt, ...rest } = row;
+  return rest;
 }
 
 /**
@@ -81,11 +103,21 @@ function queueExamLog(row) {
  * Returns { ok, error } and never throws.
  */
 export async function insertExamLog(row) {
+  return insertWithRetry(EXAM_LOGS_TABLE, row);
+}
+
+/** Insert a single exam_flags row with a bounded retry. Never throws. */
+export async function insertExamFlag(row) {
+  return insertWithRetry(EXAM_FLAGS_TABLE, row);
+}
+
+async function insertWithRetry(table, rawRow) {
+  const row = withoutQueuedAt(rawRow);
   let lastError = null;
 
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
     try {
-      const { error } = await supabase.from(EXAM_LOGS_TABLE).insert([row]);
+      const { error } = await supabase.from(table).insert([row]);
       if (!error) return { ok: true, error: null };
       lastError = error;
       if (isNonRetryable(error)) break;
@@ -96,7 +128,8 @@ export async function insertExamLog(row) {
   }
 
   console.error("[examActivity] Failed to insert exam event after retries:", {
-    eventType: row?.event_type,
+    table,
+    eventType: row?.event_type || row?.flag_type,
     error: lastError?.message || lastError,
   });
   return { ok: false, error: lastError };
@@ -174,26 +207,71 @@ export async function logExamEvent(eventType, details = {}, ctx = {}) {
   return result;
 }
 
-/** Try to replay locally-queued events. Safe to call often. */
+/** Try to replay locally-queued events and flags. Safe to call often. */
 export async function flushQueuedExamEvents() {
-  const queue = readQueue();
+  const logs = await flushQueue(QUEUE_STORAGE_KEY, EXAM_LOGS_TABLE);
+  const flags = await flushQueue(FLAG_QUEUE_STORAGE_KEY, EXAM_FLAGS_TABLE);
+  return logs + flags;
+}
+
+async function flushQueue(key, table) {
+  const queue = readQueue(key);
   if (queue.length === 0) return 0;
 
   const remaining = [];
   let flushed = 0;
   for (const row of queue) {
     // Sequential on purpose: preserve insert order.
-    const result = await insertExamLog(row);
+    const result = await insertWithRetry(table, row);
     if (result.ok) flushed += 1;
     else remaining.push(row);
   }
-  writeQueue(remaining);
-  if (flushed) console.log(`[examActivity] Flushed ${flushed} queued event(s) from localStorage`);
+  writeQueue(remaining, key);
+  if (flushed) console.log(`[examActivity] Flushed ${flushed} queued ${table} row(s) from localStorage`);
   return flushed;
+}
+
+/**
+ * Webcam AI flag (exam_flags). `occurredAt` is when it really happened (an
+ * episode start), stored as the flag's timestamp. Retries, then queues
+ * offline; never throws. Needs the attempt + student id (a flag before the
+ * attempt exists is not useful and is dropped with a warning).
+ *
+ * @param {string} flagType  e.g. NO_FACE_DETECTED
+ * @param {object} metadata  stored in exam_flags.metadata
+ * @param {object} ctx       { attemptId, studentId, examId, occurredAt? }
+ */
+export async function logExamFlag(flagType, metadata = {}, ctx = {}) {
+  const { attemptId = null, studentId = null, examId = null, occurredAt = null } = ctx || {};
+  if (!flagType) return { ok: false, error: new Error("flagType is required") };
+  if (!studentId || !examId) {
+    console.warn(`[examActivity] Dropped ${flagType}: no student or exam id yet`);
+    return { ok: false, error: null };
+  }
+  const timestamp = new Date(occurredAt || Date.now()).toISOString();
+  const row = {
+    exam_id: examId,
+    user_id: studentId,
+    exam_attempt_id: attemptId,
+    flag_type: flagType,
+    timestamp,
+    metadata: {
+      ...(metadata || {}),
+      client_timestamp: new Date().toISOString(),
+      user_agent: typeof navigator !== "undefined" ? navigator.userAgent : null,
+      screen_resolution: typeof window !== "undefined" ? `${window.screen.width}x${window.screen.height}` : null,
+      window_size: typeof window !== "undefined" ? `${window.innerWidth}x${window.innerHeight}` : null,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    },
+  };
+  const result = await insertExamFlag(row);
+  if (!result.ok) queueExamFlag(row);
+  return result;
 }
 
 /** Test/utility helper — clears the offline queue. */
 export function clearQueuedExamEvents() {
   pendingAttemptEvents = [];
   writeQueue([]);
+  writeQueue([], FLAG_QUEUE_STORAGE_KEY);
 }

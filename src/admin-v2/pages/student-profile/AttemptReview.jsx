@@ -3,6 +3,7 @@ import { LuCheck, LuFileDown, LuX } from 'react-icons/lu';
 import { Button, IconButton } from '../../components/ui';
 import { formatDuration } from '../../components/useNow';
 import { alertInfo } from '../../utils/alerts';
+import { eventExtra } from '../../data/mappers/reviews';
 import RecordingPlayer from './RecordingPlayer';
 import AnswersPanel from './AnswersPanel';
 import AdminReports from './AdminReports';
@@ -178,7 +179,10 @@ export default function AttemptReview({ attempt, onClose, onSaveReview, onDownlo
                     title={hasRecording ? 'Jump to this moment' : undefined}
                   >
                     <span className={`v2-alert__dot v2-alert__dot--${info.severity}`} aria-hidden="true" />
-                    <span className="v2-review__event-label">{info.label}</span>
+                    <span className="v2-review__event-label">
+                      {info.label}
+                      {eventExtra(e) && <small> · {eventExtra(e)}</small>}
+                    </span>
                     <span className="v2-review__event-time">{formatDuration(e.offset_seconds)}</span>
                   </button>
                 </li>

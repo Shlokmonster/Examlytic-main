@@ -10,6 +10,10 @@ export const ALERT_TYPES = {
   TAB_SWITCH: { label: 'Switched tab', category: 'browser', severity: 'warning' },
   FULLSCREEN_EXIT: { label: 'Exited fullscreen', category: 'browser', severity: 'warning' },
   SCREEN_SHARE_STOPPED: { label: 'Stopped screen share', category: 'browser', severity: 'danger' },
+  SCREEN_SHARE_DECLINED: { label: 'Refused screen share', category: 'browser', severity: 'danger' },
+  SCREEN_SHARE_PAUSED: { label: 'Screen share paused', category: 'browser', severity: 'warning' },
+  // The webcam checks couldn't run (camera off or frozen, models not loaded).
+  DETECTION_STALLED: { label: 'Camera checks paused', category: 'ai', severity: 'warning' },
   COPY_CUT_PASTE: { label: 'Copy / paste attempt', category: 'browser', severity: 'warning' },
   // Written by the proctor from Live Monitor (admin RPCs)
   PROCTOR_FLAGGED: { label: 'Flagged by proctor', category: 'proctor', severity: 'danger' },

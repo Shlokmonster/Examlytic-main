@@ -9,6 +9,8 @@
  * admin_review_cases_v1 (migration 20261129000600_review_queue.sql), using the
  * event types and severities from ../utils/alerts so the rule has one source.
  * Verdicts live in ./reviewStore (attempt_reviews table), shared with Student Profile.
+ * Event times (offset in the recording, duration, before_recording) come from
+ * examlytic_attempt_events, migration 20261206000100_recording_aligned_events.sql.
  */
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { getReview, getReviewsVersion, primeReviews, subscribeReviews } from './reviewStore';

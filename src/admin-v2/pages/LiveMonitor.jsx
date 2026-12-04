@@ -21,6 +21,8 @@ import { connectionOf, isFinished, secondsLeft, withCooldown } from './live-moni
 import NotificationBell from '../components/notifications/NotificationBell';
 
 const SESSIONS_POLL_MS = 10_000;
+// Alert history is only re-read while the Realtime channel is down.
+const ALERTS_FALLBACK_POLL_MS = 15_000;
 
 // The wall only ever contains students taking the exam right now (finished
 // students are filtered out by admin_live_sessions_v1 and shown in Students / Results).
@@ -61,6 +63,7 @@ function LiveMonitorPage({ requestedExamId }) {
   const sessionsQ = useData(listSessions, activeExamId, exam?.class_name || '');
   const alertsQ = useData(listAlerts, activeExamId);
   const { refetch: refetchSessions } = sessionsQ;
+  const { refetch: refetchAlerts } = alertsQ;
 
   // Sessions (status, heartbeat, flags) are re-polled; alerts arrive in realtime.
   useEffect(() => {
@@ -98,6 +101,24 @@ function LiveMonitorPage({ requestedExamId }) {
     }
     return out;
   }, [activity.events, activeExamId, sessionsByAttempt]);
+
+  // An alert from a student who isn't in the sessions list yet (just started):
+  // reload the sessions now instead of waiting for the next poll.
+  const askedFor = useRef(new Set());
+  useEffect(() => {
+    const missing = liveAlerts.filter((a) => a.unknown_session && !askedFor.current.has(a.attempt_id));
+    if (!missing.length) return;
+    missing.forEach((a) => askedFor.current.add(a.attempt_id));
+    refetchSessions();
+  }, [liveAlerts, refetchSessions]);
+
+  // Realtime down (offline / reconnecting): poll the alert history instead.
+  const realtimeLive = activity.connectionStatus === 'SUBSCRIBED';
+  useEffect(() => {
+    if (!activeExamId || realtimeLive) return undefined;
+    const t = setInterval(() => refetchAlerts(), ALERTS_FALLBACK_POLL_MS);
+    return () => clearInterval(t);
+  }, [activeExamId, realtimeLive, refetchAlerts]);
 
   const isQueued = (a) => pausedAt && new Date(a.created_at).getTime() > pausedAt && !(releasedAt && releasedAt >= pausedAt);
   const queued = liveAlerts.filter(isQueued);

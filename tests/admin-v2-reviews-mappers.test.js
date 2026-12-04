@@ -113,3 +113,17 @@ describe('admin reports', () => {
     assert.ok(Number.isNaN(parseClock('abc')));
   });
 });
+
+describe('recording-aligned events (Phase 2)', () => {
+  it('maps duration and before_recording, and words them for the lists', async () => {
+    const { eventExtra, formatLasted } = await import('../src/admin-v2/data/mappers/reviews.js');
+    const [a, b, c] = mapEvents([
+      { id: 'a', type: 'TAB_SWITCH', offset_seconds: 30, duration_seconds: 4.2 },
+      { id: 'b', type: 'TAB_SWITCH', offset_seconds: 0, before_recording: true },
+      { id: 'c', type: 'LOOKING_AWAY', offset_seconds: 60, duration_seconds: 95 },
+    ]);
+    assert.deepEqual([a.duration_seconds, a.before_recording, b.duration_seconds, b.before_recording], [4.2, false, null, true]);
+    assert.deepEqual([eventExtra(a), eventExtra(b), eventExtra(c)], ['lasted 4.2 s', 'before recording', 'lasted 1:35']);
+    assert.equal(formatLasted(0), '');
+  });
+});

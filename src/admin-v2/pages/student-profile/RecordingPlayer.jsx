@@ -3,7 +3,7 @@ import { LuDownload, LuGauge, LuPause, LuPlay, LuRotateCcw, LuRotateCw, LuVideoO
 import { formatDuration } from '../../components/useNow';
 import { ScreenFeed } from '../live-monitor/StudentTile';
 import { alertInfo } from '../../utils/alerts';
-import { downloadUrl } from '../../data/mappers/reviews';
+import { downloadUrl, formatLasted } from '../../data/mappers/reviews';
 
 const SPEEDS = [1, 2, 4, 8];
 const TICK_MS = 250;
@@ -63,7 +63,14 @@ export default function RecordingPlayer({ recordingUrl = null, duration: duratio
   const safeDuration = duration || 1;
   const pct = Math.min(100, (time / safeDuration) * 100);
   const seek = (t) => onTime(Math.min(safeDuration, Math.max(0, t)));
-  const current = [...events].reverse().find((e) => e.offset_seconds <= time && time - e.offset_seconds < 6);
+  // The banner stays up for the whole episode (or 6 s for a single event).
+  const current = [...events]
+    .reverse()
+    .find((e) => e.offset_seconds <= time && time - e.offset_seconds < Math.max(6, e.duration_seconds || 0));
+  const describe = (e, label) =>
+    `${formatDuration(e.offset_seconds)} · ${label}` +
+    (e.duration_seconds ? ` · lasted ${formatLasted(e.duration_seconds)}` : '') +
+    (e.before_recording ? ' · before the recording started' : '');
 
   const onTrackClick = (e) => {
     const rect = trackRef.current.getBoundingClientRect();
@@ -122,6 +129,20 @@ export default function RecordingPlayer({ recordingUrl = null, duration: duratio
       <div className="v2-player__timeline">
         <div ref={trackRef} className="v2-player__track" onClick={onTrackClick}>
           <span className="v2-player__progress" style={{ transform: `scaleX(${pct / 100})` }} />
+          {/* How long each episode / tab switch lasted, as a bar under its marker. */}
+          {events
+            .filter((e) => e.duration_seconds)
+            .map((e) => (
+              <span
+                key={`range-${e.id}`}
+                className={`v2-player__range v2-player__range--${alertInfo(e.type).severity}`}
+                style={{
+                  left: `${Math.min(100, (e.offset_seconds / safeDuration) * 100)}%`,
+                  width: `${Math.max(0.4, Math.min(100 - (e.offset_seconds / safeDuration) * 100, (e.duration_seconds / safeDuration) * 100))}%`,
+                }}
+                aria-hidden="true"
+              />
+            ))}
           {events.map((e) => {
             const info = alertInfo(e.type);
             return (
@@ -130,8 +151,8 @@ export default function RecordingPlayer({ recordingUrl = null, duration: duratio
                 type="button"
                 className={`v2-player__marker v2-player__marker--${info.severity}`}
                 style={{ left: `${Math.min(100, (e.offset_seconds / safeDuration) * 100)}%` }}
-                title={`${formatDuration(e.offset_seconds)} · ${info.label}`}
-                aria-label={`Jump to ${info.label} at ${formatDuration(e.offset_seconds)}`}
+                title={describe(e, info.label)}
+                aria-label={`Jump to ${describe(e, info.label)}`}
                 onClick={(ev) => {
                   ev.stopPropagation();
                   seek(e.offset_seconds - 3);

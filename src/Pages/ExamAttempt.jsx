@@ -6,18 +6,17 @@ import Navbar from "../Components/common/Navbar"
 import { Room, Track } from 'livekit-client';
 import { FaVideo, FaVideoSlash, FaDesktop, FaExclamationTriangle, FaUser, FaFlag, FaRegFlag, FaLock, FaChevronLeft, FaChevronRight, FaCalculator, FaCheckCircle, FaInfoCircle, FaPencilAlt, FaEraser, FaTrash, FaShieldAlt } from 'react-icons/fa';
 import { useReactMediaRecorder } from 'react-media-recorder';
-import { FilesetResolver, FaceLandmarker } from '@mediapipe/tasks-vision';
-import * as cocoSsd from '@tensorflow-models/coco-ssd';
-import * as tf from '@tensorflow/tfjs';
 import { uploadToCloudinary } from "../utils/cloudinary";
 import Loader from "../Components/common/Loader";
 import { toast } from 'react-toastify';
 import { fetchLiveKitToken, sendStudentHeartbeat, autoSaveAnswers, submitExamAttempt, fetchExamDetails } from "../services/examService";
 import {
   logExamEvent,
+  logExamFlag,
   flushPendingAttemptEvents,
   flushQueuedExamEvents,
 } from "../services/examActivity";
+import { useWebcamProctoring } from "../services/proctoring/useWebcamProctoring";
 import { resolveExamConfigFlag } from "../utils/examConfig";
 
 export default function ExamAttempt() {
@@ -55,15 +54,12 @@ export default function ExamAttempt() {
   const reconnectAttempts = useRef(0);
   const maxReconnectAttempts = 5;
   const [recordingUrl, setRecordingUrl] = useState(null);
-  const [faceDetector, setFaceDetector] = useState(null);
-  const [objectDetector, setObjectDetector] = useState(null);
-  const [detectionRunning, setDetectionRunning] = useState(false);
-  const detectionRunningRef = useRef(false);
+  // Webcam checks run in useWebcamProctoring (src/services/proctoring); this
+  // only mirrors the exam's webcam_proctoring setting for rendering.
+  const [webcamChecksOn, setWebcamChecksOn] = useState(true);
   const [flags, setFlags] = useState([]);
   const [flaggedQuestions, setFlaggedQuestions] = useState({});
   const [notes, setNotes] = useState('');
-  const lastFaceDetectionTimeRef = useRef(0);
-  const FACE_DETECTION_INTERVAL_MS = 350; // Throttle AI face mesh to ~2.85 Hz (every 350ms) to prevent CPU/GPU starvation
   const [currentDateTime, setCurrentDateTime] = useState(new Date());
   const [webcamReady, setWebcamReady] = useState(false);
   const [referenceTab, setReferenceTab] = useState('notes'); // 'notes' | 'diagram'
@@ -101,11 +97,6 @@ export default function ExamAttempt() {
     const timer = setInterval(() => setCurrentDateTime(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
-  const flagCooldown = 30000; // 30 seconds cooldown between flags of same type
-  const lastFlagTimers = useRef({});
-  const suspiciousObjects = ['cell phone', 'book', 'laptop', 'tv', 'remote', 'mouse', 'keyboard'];
-  const lastObjectDetection = useRef(0);
-  const objectDetectionCooldown = 30000; // 30 seconds between object detection checks
 
   // ---- Issue #4: refs that keep async listeners/handlers on fresh values ----
   const examAttemptIdRef = useRef(null)
@@ -116,8 +107,16 @@ export default function ExamAttempt() {
   const webcamProctoringRef = useRef(true)
   // Per-event-type debounce map so one physical action -> one database row.
   const lastEventTimes = useRef({})
-  // Pending WINDOW_BLUR timer, cancelled if the same action turns out to be a tab switch.
+  // Pending window-blur timer (a blur only counts if it lasts 700 ms and the
+  // tab didn't go hidden instead).
   const blurTimerRef = useRef(null)
+  // When the page was hidden / lost focus, so the return can report how long.
+  const awaySinceRef = useRef(null)
+  // The browser's own prompts (screen-share picker, camera permission, the
+  // submit confirm) take focus from the page. That isn't leaving the exam, so
+  // window blurs are ignored while one is open and for a moment after.
+  const nativePromptsOpenRef = useRef(0)
+  const blurQuietUntilRef = useRef(0)
   // Lifecycle / recording finalization guards to keep events idempotent.
   const examStartedLoggedRef = useRef(false)
   const examEndedLoggedRef = useRef(false)
@@ -147,6 +146,7 @@ export default function ExamAttempt() {
   useEffect(() => {
     strictTabsRef.current = resolveExamConfigFlag(exam, 'strict_tabs')
     webcamProctoringRef.current = resolveExamConfigFlag(exam, 'webcam_proctoring')
+    setWebcamChecksOn(webcamProctoringRef.current)
   }, [exam])
 
   // Replay locally queued events when connectivity returns.
@@ -169,351 +169,91 @@ export default function ExamAttempt() {
 
   const { hours, minutes, seconds } = formatTime(timeLeft)
 
-  // Initialize Detectors
-  const initializeDetectors = useCallback(async () => {
-    try {
-      // Initialize Face Detection
-      const vision = await FilesetResolver.forVisionTasks(
-        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0/wasm'
-      );
-      
-      const faceLandmarker = await FaceLandmarker.createFromOptions(
-        vision,
-        {
-          baseOptions: {
-            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
-            delegate: 'GPU'
-          },
-          runningMode: 'VIDEO',
-          numFaces: 2
-        }
-      );
-      
-      // Initialize Object Detection
-      await tf.ready();
-      const objectDetector = await cocoSsd.load({
-        base: 'lite_mobilenet_v2'
-      });
-      
-      setFaceDetector(faceLandmarker);
-      setObjectDetector(objectDetector);
-      console.log('Detectors initialized');
-    } catch (error) {
-      console.error('Error initializing detectors:', error);
+  // Save a webcam flag (exam_flags) through the shared retry + offline queue.
+  // `occurredAt` = when it really happened (the episode start), so the flag
+  // time matches the recording.
+  const saveFlag = useCallback(async (flagType, metadata = {}, occurredAt = null) => {
+    if (!webcamProctoringRef.current) return null;
+    let studentForFlag = studentIdRef.current || userIdRef.current;
+    if (!studentForFlag) {
+      const { data } = await supabase.auth.getSession();
+      studentForFlag = data?.session?.user?.id || null;
     }
+    const result = await logExamFlag(flagType, metadata, {
+      attemptId: examAttemptIdRef.current || currentAttemptIdRef.current,
+      studentId: studentForFlag,
+      examId: examIdRef.current,
+      occurredAt,
+    });
+    const timestamp = new Date(occurredAt || Date.now()).toISOString();
+    setFlags((prev) => [
+      { id: metadata.episode_id || `${flagType}-${timestamp}`, flag_type: flagType, timestamp },
+      ...prev.slice(0, 9), // Keep only the 10 most recent flags
+    ]);
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      try {
+        new Notification(`Exam Alert: ${flagType}`, {
+          body: `Flagged at ${new Date(timestamp).toLocaleTimeString()}`,
+          icon: '/logo192.png',
+        });
+      } catch {
+        /* notifications are optional */
+      }
+    }
+    return result;
   }, []);
 
-  // Save flag to Supabase
-  const saveFlag = useCallback(async (flagType, metadata = {}) => {
-    try {
-      if (!webcamProctoringRef.current) return null;
-      const now = new Date().toISOString();
-      const { data: { user }, error: authError } = await supabase.auth.getUser();
-      
-      if (authError) throw new Error(`Auth error: ${authError.message}`);
-      if (!user) throw new Error('No authenticated user found');
-      if (!examId) throw new Error('No exam ID available');
-      
-      console.log('Current user:', { id: user.id, email: user.email });
-      console.log('Exam ID:', examId);
-      
-      // Check cooldown for this flag type
-      const lastFlagTime = lastFlagTimers.current[flagType] || 0;
-      const nowTime = Date.now();
-      
-      if (nowTime - lastFlagTime < flagCooldown) {
-        console.log(`Skipping ${flagType} flag - in cooldown`);
-        return;
-      }
-      
-      // Update cooldown timer
-      lastFlagTimers.current[flagType] = nowTime;
-      
-      const flagData = {
-        exam_id: examId,
-        user_id: user.id,
-        exam_attempt_id: currentAttemptIdRef.current || examAttemptId || null,
-        flag_type: flagType,
-        timestamp: now,
-        metadata: {
-          ...metadata,
-          user_agent: navigator.userAgent,
-          screen_resolution: `${window.screen.width}x${window.screen.height}`,
-          window_size: `${window.innerWidth}x${window.innerHeight}`,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          timestamp: now
-        }
-      };
-      
-      console.log('Attempting to save flag:', JSON.stringify(flagData, null, 2));
-      
-      // Test Supabase connection first
-      console.log('Testing Supabase connection...');
-      const { error: testError } = await supabase
-        .from('exam_flags')
-        .select('id')
-        .limit(1);
-      
-      if (testError) throw new Error(`Supabase test query failed: ${testError.message}`);
-      console.log('Supabase connection test successful');
-      
-      // Insert the flag
-      const { data, error } = await supabase
-        .from('exam_flags')
-        .insert([flagData])
-        .select();
-        
-      if (error) throw new Error(`Failed to insert flag: ${error.message}`);
-      if (!data || data.length === 0) throw new Error('No data returned from insert');
-      
-      console.log('Flag saved successfully:', data[0]);
-      
-      // Update local state with the new flag
-      setFlags(prev => [
-        { id: data[0].id, ...flagData },
-        ...prev.slice(0, 9) // Keep only the 10 most recent flags
-      ]);
-      
-      // Show notification if permission is granted
-      if (Notification.permission === 'granted') {
-        new Notification(`Exam Alert: ${flagType}`, {
-          body: `Flagged at ${new Date(now).toLocaleTimeString()}`,
-          icon: '/logo192.png'
-        });
-      }
-      
-      return data[0];
-    } catch (error) {
-      console.error('❌ Error in saveFlag:', {
-        message: error.message,
-        stack: error.stack,
-        flagType,
-        metadata,
-        examId,
-        supabaseUrl: supabase.supabaseUrl,
-        timestamp: new Date().toISOString()
-      });
-      return null;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [examId]);
+  const beginNativePrompt = useCallback(() => {
+    nativePromptsOpenRef.current += 1;
+  }, []);
+  const endNativePrompt = useCallback(() => {
+    nativePromptsOpenRef.current = Math.max(0, nativePromptsOpenRef.current - 1);
+    blurQuietUntilRef.current = Date.now() + 1500;
+  }, []);
+  const recorderPromptRef = useRef(false)
+  // Last recorder state written to exam_logs (one RECORDING_STARTED / STOPPED each).
+  const recordingStateLoggedRef = useRef(null)
+  const endRecorderPrompt = useCallback(() => {
+    if (!recorderPromptRef.current) return;
+    recorderPromptRef.current = false;
+    endNativePrompt();
+  }, [endNativePrompt]);
 
-  // Run object detection
-  const runObjectDetection = useCallback(async (video) => {
-    if (!objectDetector || !detectionRunning) {
-      console.log('Object detection not running. Check:', { objectDetector: !!objectDetector, detectionRunning });
-      return;
+  // Webcam episodes (src/services/proctoring/useWebcamProctoring.js):
+  // one flag when an episode starts, one log row when it ends (with duration).
+  const activityCtx = () => ({
+    attemptId: examAttemptIdRef.current,
+    studentId: studentIdRef.current,
+    examId: examIdRef.current,
+  });
+  const handleEpisodeStart = useCallback((ep) => {
+    const startedAt = new Date(ep.startedAt).toISOString();
+    if (ep.type === 'DETECTION_STALLED') {
+      return logExamEvent('DETECTION_STALLED', {
+        episode_id: ep.episodeId,
+        started_at: startedAt,
+        reason: ep.details?.reason,
+        message: 'Webcam checks could not run',
+      }, activityCtx());
     }
-    
-    const now = Date.now();
-    if (now - lastObjectDetection.current < objectDetectionCooldown) {
-      console.log('Skipping object detection - in cooldown');
-      // Schedule next detection
-      if (detectionRunning) {
-        setTimeout(() => runObjectDetection(video), 1000);
-      }
-      return;
-    }
-    
-    try {
-      const predictions = await objectDetector.detect(video);
-      
-      // Check for suspicious objects
-      const suspiciousItems = predictions.filter(prediction => 
-        suspiciousObjects.includes(prediction.class.toLowerCase()) && 
-        prediction.score > 0.7
-      );
-      
-      if (suspiciousItems.length > 0) {
-        console.log(`🚨 Suspicious objects detected:`, suspiciousItems);
-        await saveFlag('SUSPICIOUS_OBJECT_DETECTED', {
-          objects: suspiciousItems.map(item => ({
-            class: item.class,
-            score: item.score,
-            bbox: item.bbox
-          })),
-          timestamp: new Date().toISOString()
-        });
-        console.log('✅ Suspicious objects flag saved to Supabase');
-        lastObjectDetection.current = now;
-      }
-    } catch (error) {
-      console.error('Error in object detection:', error);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [objectDetector, detectionRunning]);
+    return saveFlag(ep.type, { ...ep.details, episode_id: ep.episodeId, started_at: startedAt }, ep.startedAt);
+  }, [saveFlag]);
+  const handleEpisodeEnd = useCallback((ep) => logExamEvent('PROCTOR_EPISODE_ENDED', {
+    flag_type: ep.type,
+    episode_id: ep.episodeId,
+    started_at: new Date(ep.startedAt).toISOString(),
+    ended_at: new Date(ep.endedAt).toISOString(),
+    duration_ms: ep.durationMs,
+    details: ep.details,
+  }, activityCtx()), []);
 
-  // Run face and object detection
-  const runDetections = useCallback(async () => {
-    if (!faceDetector || !detectionRunningRef.current || !videoRef.current) {
-      return;
-    }
-
-    const nowTimestamp = Date.now();
-    if (nowTimestamp - lastFaceDetectionTimeRef.current < FACE_DETECTION_INTERVAL_MS) {
-      if (detectionRunningRef.current) {
-        requestAnimationFrame(runDetections);
-      }
-      return;
-    }
-    lastFaceDetectionTimeRef.current = nowTimestamp;
-    
-    const video = videoRef.current;
-    if (video.readyState < 2) {
-      console.log('Video not ready. Ready state:', video.readyState);
-      if (detectionRunningRef.current) {
-        requestAnimationFrame(runDetections);
-      }
-      return;
-    }
-    
-    try {
-      // Run face landmark detection
-      const result = await faceDetector.detectForVideo(video, Date.now());
-      const faceCount = result.faceLandmarks ? result.faceLandmarks.length : 0;
-      
-      // Update canvas overlay size and context
-      const canvas = canvasRef.current;
-      if (canvas) {
-        canvas.width = video.videoWidth || 640;
-        canvas.height = video.videoHeight || 480;
-        const ctx = canvas.getContext('2d');
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        
-        // Draw mesh wireframe for each detected face
-        if (faceCount > 0) {
-          ctx.strokeStyle = 'rgba(43, 124, 255, 0.35)';
-          ctx.fillStyle = 'rgba(43, 124, 255, 0.5)';
-          ctx.lineWidth = 1;
-          
-          result.faceLandmarks.forEach(landmarks => {
-            // Draw all mesh points
-            landmarks.forEach((pt) => {
-              const px = pt.x * canvas.width;
-              const py = pt.y * canvas.height;
-              ctx.beginPath();
-              ctx.arc(px, py, 1.2, 0, 2 * Math.PI);
-              ctx.fill();
-            });
-            
-            // Draw major face contours
-            const drawContour = (indices, close = false) => {
-              ctx.beginPath();
-              indices.forEach((idx, i) => {
-                const pt = landmarks[idx];
-                if (pt) {
-                  const px = pt.x * canvas.width;
-                  const py = pt.y * canvas.height;
-                  if (i === 0) ctx.moveTo(px, py);
-                  else ctx.lineTo(px, py);
-                }
-              });
-              if (close) ctx.closePath();
-              ctx.stroke();
-            };
-
-            // Face Oval Contour
-            drawContour([10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109], true);
-            // Eyebrows
-            drawContour([70, 63, 105, 66, 107]);
-            drawContour([300, 293, 334, 296, 336]);
-            // Eyes
-            drawContour([33, 7, 163, 144, 145, 153, 154, 155, 133], true);
-            drawContour([263, 249, 390, 373, 374, 380, 381, 382, 362], true);
-            // Lips
-            drawContour([61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291], true);
-          });
-        }
-      }
-
-      // Check for multiple faces
-      if (faceCount >= 2) {
-        console.log('Multiple faces detected:', faceCount);
-        await saveFlag('MULTIPLE_FACES_DETECTED', {
-          face_count: faceCount,
-          detection_timestamp: new Date().toISOString()
-        });
-      } 
-      // Check if no face is detected
-      else if (faceCount === 0) {
-        console.log('No face detected');
-        await saveFlag('NO_FACE_DETECTED', {
-          detection_timestamp: new Date().toISOString()
-        });
-      }
-      // Check head pose and eye gaze for the single face
-      else {
-        const landmarks = result.faceLandmarks[0];
-        const nose = landmarks[4];
-        const leftEye = landmarks[263];
-        const rightEye = landmarks[33];
-        const chin = landmarks[152];
-        
-        if (nose && leftEye && rightEye && chin) {
-          // 1. Yaw calculation (Looking left / right)
-          const distLeft = Math.abs(nose.x - leftEye.x);
-          const distRight = Math.abs(nose.x - rightEye.x);
-          const totalDist = distLeft + distRight;
-          
-          if (totalDist > 0) {
-            const yawRatio = distLeft / totalDist;
-            // flag if looked too far left (yawRatio > 0.72) or right (yawRatio < 0.28)
-            if (yawRatio > 0.72 || yawRatio < 0.28) {
-              console.log('Head Yaw anomaly detected:', yawRatio);
-              await saveFlag('LOOKING_AWAY', {
-                rotation_type: 'horizontal_yaw',
-                ratio: yawRatio,
-                direction: yawRatio > 0.72 ? 'Left' : 'Right',
-                detection_timestamp: new Date().toISOString()
-              });
-            }
-          }
-          
-          // 2. Pitch calculation (Looking up / down)
-          const eyeDistance = Math.hypot(leftEye.x - rightEye.x, leftEye.y - rightEye.y);
-          const verticalDistance = Math.abs(nose.y - chin.y);
-          if (eyeDistance > 0) {
-            const pitchRatio = verticalDistance / eyeDistance;
-            // flag if looked too far up or down
-            if (pitchRatio < 1.0 || pitchRatio > 1.9) {
-              console.log('Head Pitch anomaly detected:', pitchRatio);
-              await saveFlag('LOOKING_AWAY', {
-                rotation_type: 'vertical_pitch',
-                ratio: pitchRatio,
-                direction: pitchRatio < 1.0 ? 'Down' : 'Up',
-                detection_timestamp: new Date().toISOString()
-              });
-            }
-          }
-        }
-      }
-      
-      // Run object detection periodically
-      const now = Date.now();
-      if (now - lastObjectDetection.current > objectDetectionCooldown) {
-        lastObjectDetection.current = now;
-        runObjectDetection(video);
-      }
-      
-      // Continue detection loop
-      if (detectionRunningRef.current) {
-        requestAnimationFrame(runDetections);
-      }
-      
-    } catch (error) {
-      console.error('❌ Error in detections:', {
-        message: error.message,
-        stack: error.stack,
-        timestamp: new Date().toISOString()
-      });
-      
-      // Retry after a delay if there's an error
-      if (detectionRunningRef.current) {
-        setTimeout(runDetections, 1000);
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [faceDetector, objectDetector, saveFlag]);
+  useWebcamProctoring({
+    videoRef,
+    canvasRef,
+    enabled: webcamChecksOn && isExamLoaded,
+    onEpisodeStart: handleEpisodeStart,
+    onEpisodeEnd: handleEpisodeEnd,
+  });
 
   // Run face detection
 
@@ -522,8 +262,6 @@ export default function ExamAttempt() {
   const cleanupResources = useCallback(() => {
     console.log('Cleaning up resources...');
     isDisposedRef.current = true;
-    detectionRunningRef.current = false;
-    setDetectionRunning(false);
     
     if (webcamStreamRef.current) {
       webcamStreamRef.current.getTracks().forEach(track => track.stop());
@@ -539,11 +277,7 @@ export default function ExamAttempt() {
       roomRef.current.disconnect();
       roomRef.current = null;
     }
-    
-    if (faceDetector) {
-      faceDetector.close();
-    }
-  }, [faceDetector]);
+  }, []);
 
   // Constants for upload configuration
   const MAX_RETRIES = 3;
@@ -619,13 +353,26 @@ export default function ExamAttempt() {
 
   // Keep isRecording state synced with react-media-recorder status
   useEffect(() => {
+    // The recorder's screen picker is answered once it leaves these states.
+    if (status !== 'idle' && status !== 'acquiring_media') endRecorderPrompt();
+    // The exact moment the screen recording starts / stops. Review markers are
+    // measured from RECORDING_STARTED (examlytic_attempt_events), so they line
+    // up with the video instead of the attempt start.
+    const ctx = { attemptId: examAttemptIdRef.current, studentId: studentIdRef.current, examId: examIdRef.current };
+    if (status === 'recording' && recordingStateLoggedRef.current !== 'recording') {
+      recordingStateLoggedRef.current = 'recording';
+      void logExamEvent('RECORDING_STARTED', { message: 'Screen recording started', kind: 'screen' }, ctx);
+    } else if (status === 'stopped' && recordingStateLoggedRef.current === 'recording') {
+      recordingStateLoggedRef.current = 'stopped';
+      void logExamEvent('RECORDING_STOPPED', { message: 'Screen recording stopped', kind: 'screen' }, ctx);
+    }
     if (status === 'recording') {
       setIsRecording(true);
       setRecordingReady(false);
     } else if (status === 'stopped' || status === 'idle') {
       setIsRecording(false);
     }
-  }, [status]);
+  }, [status, endRecorderPrompt]);
 
   // Clean up recording URL on unmount
   useEffect(() => {
@@ -725,8 +472,17 @@ export default function ExamAttempt() {
             audio: false
           };
 
-          stream = await navigator.mediaDevices.getDisplayMedia(constraints).catch(err => {
+          beginNativePrompt();
+          stream = await navigator.mediaDevices.getDisplayMedia(constraints).finally(endNativePrompt).catch(err => {
             console.warn('[LiveKit] Screen sharing dismissed or not permitted:', err);
+            void logExamEvent('SCREEN_SHARE_DECLINED', {
+              message: 'Screen sharing was dismissed or not permitted',
+              error: err?.name || String(err),
+            }, {
+              attemptId: examAttemptIdRef.current,
+              studentId: studentIdRef.current,
+              examId: examIdRef.current,
+            });
             return null;
           });
 
@@ -741,6 +497,29 @@ export default function ExamAttempt() {
 
           const videoTrack = stream.getVideoTracks()[0];
           await room.localParticipant.publishTrack(videoTrack, { name: 'screen-share', source: Track.Source.ScreenShare });
+
+          // What was shared (whole screen / window / tab); enforced later per exam.
+          const shareCtx = {
+            attemptId: examAttemptIdRef.current,
+            studentId: studentIdRef.current,
+            examId: examIdRef.current,
+          };
+          const shareSettings = videoTrack.getSettings?.() || {};
+          void logExamEvent('SCREEN_SHARE_STARTED', {
+            display_surface: shareSettings.displaySurface || null,
+            width: shareSettings.width || null,
+            height: shareSettings.height || null,
+            label: videoTrack.label || null,
+          }, shareCtx);
+          // The OS or browser can pause a share without ending it.
+          videoTrack.onmute = () => {
+            if (isDisposedRef.current) return;
+            void logExamEvent('SCREEN_SHARE_PAUSED', { message: 'Screen share stopped sending video' }, shareCtx);
+          };
+          videoTrack.onunmute = () => {
+            if (isDisposedRef.current) return;
+            void logExamEvent('SCREEN_SHARE_RESUMED', { message: 'Screen share is sending video again' }, shareCtx);
+          };
 
           videoTrack.onended = () => {
             console.log('[LiveKit] Screen sharing track ended');
@@ -802,6 +581,7 @@ export default function ExamAttempt() {
         videoConstraints.deviceId = { ideal: preferredCameraId };
       }
 
+      beginNativePrompt();
       const stream = await navigator.mediaDevices.getUserMedia({ 
         video: videoConstraints, 
         audio: {
@@ -809,7 +589,7 @@ export default function ExamAttempt() {
           noiseSuppression: true,
           autoGainControl: true
         }
-      });
+      }).finally(endNativePrompt);
       
       // Store the stream reference
       webcamStreamRef.current = stream;
@@ -831,31 +611,8 @@ export default function ExamAttempt() {
         videoRef.current.style.transform = 'scaleX(-1)'; // Mirror the video
         videoRef.current.play().catch(err => console.warn('[Webcam] Play notice:', err));
         
-        // Start detection when video is playing
-        const onPlaying = () => {
-          console.log('Video is playing, starting detections...', {
-            videoWidth: videoRef.current.videoWidth,
-            videoHeight: videoRef.current.videoHeight,
-            readyState: videoRef.current.readyState
-          });
-          
-          if (faceDetector && objectDetector && !detectionRunningRef.current) {
-            console.log('All detectors ready, starting detection loop');
-            detectionRunningRef.current = true;
-            setDetectionRunning(true);
-            // Start detection loop
-            runDetections();
-          }
-        };
-        
-        // Remove any existing event listeners to prevent duplicates
-        videoRef.current.onplaying = null;
-        videoRef.current.onplaying = onPlaying;
-        
-        // If video is already playing, start detection immediately
-        if (videoRef.current.readyState >= 2) {
-          onPlaying();
-        }
+        // The webcam checks (useWebcamProctoring) pick the video up by
+        // themselves once it is playing.
       }
       return stream;
     } catch (err) {
@@ -865,16 +622,12 @@ export default function ExamAttempt() {
       return null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [faceDetector, detectionRunning, runDetections]);
+  }, []);
 
-  // Initialize detectors on component mount
+  // On mount: notification permission + webcam stream
   useEffect(() => {
-    console.log('Component mounted, initializing detectors...');
-    
     const init = async () => {
       try {
-        await initializeDetectors();
-        
         // Request notification permission
         if (Notification.permission !== 'granted' && Notification.permission !== 'denied') {
           console.log('Requesting notification permission...');
@@ -885,14 +638,7 @@ export default function ExamAttempt() {
         
         // Start webcam stream
         console.log('Setting up webcam stream...');
-        const stream = await setupWebcamStream();
-        
-        if (stream) {
-          console.log('Webcam stream ready, starting detections...');
-          detectionRunningRef.current = true;
-          setDetectionRunning(true);
-          runDetections();
-        }
+        await setupWebcamStream();
       } catch (error) {
         console.error('❌ Error during initialization:', {
           message: error.message,
@@ -907,17 +653,6 @@ export default function ExamAttempt() {
     // Cleanup function
     return () => {
       console.log('Cleaning up...');
-      detectionRunningRef.current = false;
-      setDetectionRunning(false);
-      
-      // Clean up face detector
-      if (faceDetector) {
-        faceDetector.close();
-      }
-      
-      // Clean up TensorFlow.js memory
-      tf.dispose();
-      
       // Stop all tracks in the stream
       if (webcamStreamRef.current) {
         webcamStreamRef.current.getTracks().forEach(track => {
@@ -962,8 +697,18 @@ export default function ExamAttempt() {
           return false;
         }
 
+        // Admins and tester accounts (users.is_tester, migration
+        // 20261205000100) may open locked exams and retake submitted ones.
+        const { data: userProfile } = await supabase
+          .from('users')
+          .select('role, is_tester')
+          .eq('id', user.id)
+          .maybeSingle();
+        const isUserAdmin = userProfile?.role === 'admin';
+        const canRetake = isUserAdmin || userProfile?.is_tester === true;
+
         // Check if instructor has locked the exam from dashboard
-        if (examMeta.is_active === false) {
+        if (examMeta.is_active === false && !canRetake) {
           console.warn('[Exam Lifecycle] Exam is locked by instructor.');
           isInitializingAttempt.current = false;
           navigate(`/exam/${examId}/blocked`, { replace: true });
@@ -974,13 +719,8 @@ export default function ExamAttempt() {
         const durationSeconds = durationMinutes * 60;
 
         // 3. Check if student already submitted or completed this exam
-        const { data: userProfile } = await supabase
-          .from('users')
-          .select('role')
-          .eq('id', user.id)
-          .maybeSingle();
-        const isUserAdmin = userProfile?.role === 'admin';
-
+        // NOTE: this one-attempt rule is only enforced here in the browser;
+        // the server still allows a new attempt (docs/ISSUES.md M0).
         const { data: completedAttempt } = await supabase
           .from('exam_attempts')
           .select('id, submitted_at, completed_at, status')
@@ -991,8 +731,8 @@ export default function ExamAttempt() {
           .limit(1)
           .maybeSingle();
 
-        // Non-admin students who already submitted cannot retake
-        if (completedAttempt && !isUserAdmin) {
+        // Students who already submitted cannot retake (admins and testers can)
+        if (completedAttempt && !canRetake) {
           console.log('Student has already submitted this exam, redirecting to completion page...');
           isInitializingAttempt.current = false;
           navigate(`/exam/${examId}/done`, {
@@ -1255,6 +995,12 @@ export default function ExamAttempt() {
         if (attemptReady) {
           await setupPeerConnection();
           console.log('Starting screen recording via react-media-recorder...');
+          // The recorder opens its own screen picker; not a tab switch.
+          if (!recorderPromptRef.current) {
+            recorderPromptRef.current = true;
+            beginNativePrompt();
+            setTimeout(endRecorderPrompt, 120000); // never leave blurs ignored for good
+          }
           startRecording();
         }
       } catch (err) {
@@ -1406,39 +1152,64 @@ export default function ExamAttempt() {
         examId: examIdRef.current,
       });
     };
+    // Every way of leaving the exam is ONE kind of event, TAB_SWITCH
+    // (strict_tabs only marks whether the exam enforces it):
+    //   kind 'tab'    - the page went hidden (other tab, minimised, other app full screen)
+    //   kind 'window' - the page stayed visible but lost focus (Cmd/Alt+Tab to
+    //                   another app next to the browser, clicking outside it)
+    // The return logs WINDOW_FOCUS with how long the student was away.
+    const leave = (kind, at) => {
+      awaySinceRef.current = { at, type: 'TAB_SWITCH', kind };
+      emit('TAB_SWITCH', {
+        message: kind === 'tab'
+          ? 'User switched tabs or minimized the browser'
+          : 'User left the exam window (another app or outside the browser)',
+        kind,
+        url: window.location.href,
+        enforced: strictTabsRef.current,
+        left_at: new Date(at).toISOString(),
+      }, 300);
+    };
+
     const handleVisibilityChange = () => {
+      if (blurTimerRef.current) {
+        clearTimeout(blurTimerRef.current);
+        blurTimerRef.current = null;
+      }
       if (document.hidden) {
-        if (blurTimerRef.current) {
-          clearTimeout(blurTimerRef.current);
-          blurTimerRef.current = null;
-        }
-        if (!strictTabsRef.current) return;
-        emit('TAB_SWITCH', {
-          message: 'User switched tabs or minimized the browser',
-          url: window.location.href,
-        }, 1500);
+        // Already away through the window (e.g. Cmd+Tab, then minimised): same trip.
+        if (!awaySinceRef.current) leave('tab', Date.now());
       } else {
-        if (blurTimerRef.current) {
-          clearTimeout(blurTimerRef.current);
-          blurTimerRef.current = null;
-        }
-        emit('WINDOW_FOCUS', {
-          message: 'Window/tab regained focus',
-          url: window.location.href,
-        }, 1500);
+        emitReturn();
         void flushQueuedExamEvents();
       }
     };
 
+    const emitReturn = () => {
+      const away = awaySinceRef.current;
+      awaySinceRef.current = null;
+      const now = Date.now();
+      emit('WINDOW_FOCUS', {
+        message: 'Window/tab regained focus',
+        url: window.location.href,
+        returned_from: away?.type || null,
+        kind: away?.kind || null,
+        left_at: away ? new Date(away.at).toISOString() : null,
+        away_ms: away ? now - away.at : null,
+      }, 300);
+    };
+
+    const promptOpen = () => nativePromptsOpenRef.current > 0 || Date.now() < blurQuietUntilRef.current;
+
     const handleWindowBlur = () => {
-      if (document.hidden) return;
+      if (document.hidden || awaySinceRef.current || promptOpen()) return;
       if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+      const at = Date.now();
       blurTimerRef.current = setTimeout(() => {
         blurTimerRef.current = null;
-        emit('WINDOW_BLUR', {
-          message: 'Window lost focus',
-          url: window.location.href,
-        }, 1500);
+        if (document.hidden) return; // it was a tab switch, logged as kind 'tab'
+        if (document.hasFocus() || promptOpen()) return;
+        leave('window', at);
       }, 700);
     };
 
@@ -1446,7 +1217,9 @@ export default function ExamAttempt() {
       if (blurTimerRef.current) {
         clearTimeout(blurTimerRef.current);
         blurTimerRef.current = null;
+        return; // focus came back before the blur counted
       }
+      if (awaySinceRef.current?.kind === 'window') emitReturn();
     };
 
     const handleFullscreenChange = () => {
@@ -1797,9 +1570,11 @@ export default function ExamAttempt() {
     isFinishingRef.current = true;
     if (!isAutoSubmit) {
       const answeredCount = questions.filter((q) => answers[q.id]).length;
+      beginNativePrompt();
       const ok = window.confirm(
         `Submit the exam now? You answered ${answeredCount} of ${questions.length} questions. You cannot change your answers after submission.`
       );
+      endNativePrompt();
       if (!ok) {
         isFinishingRef.current = false;
         // The native dialog exits fullscreen in Chrome; put the lock back.
@@ -2015,14 +1790,8 @@ export default function ExamAttempt() {
       videoEl.setAttribute('playsinline', '');
       videoEl.style.transform = 'scaleX(-1)';
       videoEl.play().catch(err => console.warn('[Webcam] Auto-play notice:', err));
-
-      if (faceDetector && objectDetector && !detectionRunningRef.current) {
-        detectionRunningRef.current = true;
-        setDetectionRunning(true);
-        runDetections();
-      }
     }
-  }, [isLoading, isExamLoaded, webcamReady, faceDetector, objectDetector, runDetections]);
+  }, [isLoading, isExamLoaded, webcamReady]);
 
   // Auto-submit on browser Back button / popstate navigation once exam has started
   useEffect(() => {

@@ -69,7 +69,8 @@ describe('alert cooldown (Live Monitor)', () => {
 
   it('groups repeats of the same alert for the same student within the cooldown', () => {
     const shown = withCooldown(alerts, 30);
-    assert.deepEqual(shown.map((a) => [a.id, a.repeats]), [['5', 0], ['4', 0], ['3', 0], ['1', 1]]);
+    // the group of 1 + 2 shows the newest (2, at 0:10)
+    assert.deepEqual(shown.map((a) => [a.id, a.repeats]), [['5', 0], ['4', 0], ['3', 0], ['2', 1]]);
   });
 
   it('0 = off', () => {
@@ -88,5 +89,19 @@ describe('dates in the workspace timezone', () => {
   it('results CSV uses it', () => {
     const [row] = resultCsvRows([mapResultRow({ attempt_id: 'x', started_at: '2026-11-29T20:00:00Z', submitted_at: '2026-11-29T20:30:00Z', score: 50 })], 'Asia/Kolkata');
     assert.equal(row.date, '2026-11-30 02:00');
+  });
+});
+
+describe('alert cooldown shows the newest repeat (Phase 2)', () => {
+  const at = (s) => new Date(Date.UTC(2026, 10, 29, 10, 0, s)).toISOString();
+  it('the group carries the newest id and time, moves to the top, and keeps when it began', () => {
+    const shown = withCooldown([
+      { id: '3', attempt_id: 'a', type: 'TAB_SWITCH', created_at: at(25) },
+      { id: '2', attempt_id: 'b', type: 'LOOKING_AWAY', created_at: at(20) },
+      { id: '1', attempt_id: 'a', type: 'TAB_SWITCH', created_at: at(0) },
+    ], 30);
+    assert.deepEqual(shown.map((a) => [a.id, a.repeats]), [['3', 1], ['2', 0]]);
+    assert.equal(shown[0].created_at, at(25));
+    assert.equal(shown[0].first_at, at(0));
   });
 });

@@ -61,7 +61,7 @@ export default function AlertsRail({ alerts, queued, paused, onShowQueued, onOpe
                   <span className="v2-alert__title">
                     {info.label}
                     {a.repeats > 0 && (
-                      <span className="v2-alert__repeats" title={`${a.repeats} more within the cooldown`}>
+                      <span className="v2-alert__repeats" title={`${a.repeats + 1} times since ${clockTime(a.first_at || a.created_at)}`}>
                         ×{a.repeats + 1}
                       </span>
                     )}

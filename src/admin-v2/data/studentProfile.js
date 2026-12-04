@@ -4,7 +4,8 @@
  *  - profile   the student's row from the Students list (shared cache)
  *  - attempts  admin_student_attempts_v1(student, types): finished attempts with
  *              score, marks, pass mark, answer counts, events (offset from the
- *              attempt start = position in the recording), recording, verdict
+ *              recording start, else the attempt start; duration;
+ *              migration 20261206000100), recording, verdict
  *  - detail    admin_attempt_detail_v1(attempt): per-question answer sheet
  *  - marks     admin_grade_written_v1(attempt, awards): teacher marks for written
  *              answers (the AI never overrides them)

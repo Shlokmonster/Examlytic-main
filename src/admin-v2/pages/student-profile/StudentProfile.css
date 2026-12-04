@@ -433,6 +433,17 @@
 .admin-v2 .v2-player__marker:hover,
 .admin-v2 .v2-player__marker:focus-visible { transform: scaleY(1.35) scaleX(1.5); outline: none; }
 .admin-v2 .v2-player__marker--danger { background: var(--color-danger); }
+/* Episode length: a tinted bar on the track from the marker onward. */
+.admin-v2 .v2-player__range {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: var(--radius-full);
+  opacity: 0.45;
+  pointer-events: none;
+}
+.admin-v2 .v2-player__range--danger { background: var(--color-danger); }
+.admin-v2 .v2-player__range--warning { background: var(--color-warning); }
 .admin-v2 .v2-player__marker--warning { background: var(--color-warning); }
 
 .admin-v2 .v2-player__head-rail {

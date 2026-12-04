@@ -29,25 +29,27 @@ export const isFinished = (session) => ['submitted', 'ended', 'expired'].include
 
 /**
  * Alert cooldown (Settings → Alerts): repeats of the same alert type for the
- * same attempt within `seconds` of the last shown one are grouped into it
- * (`repeats` counts them). Input and output are newest first; 0 = off.
+ * same attempt within `seconds` of the group's first alert are grouped.
+ * The group shows the NEWEST alert (its id and time) and moves to the top, so
+ * a repeat never looks late or missing; `repeats` counts the extra ones and
+ * `first_at` is when the group began. Input and output are newest first; 0 = off.
  */
 export function withCooldown(alerts, seconds) {
   if (!seconds) return alerts;
   const windowMs = seconds * 1000;
-  const lastShown = new Map(); // attempt + type -> shown alert copy
+  const groups = new Map(); // attempt + type -> { first: ms, alert: shown copy }
   const shown = [];
   for (const a of [...alerts].reverse()) {
     const key = `${a.attempt_id}:${a.type}`;
     const t = new Date(a.created_at).getTime();
-    const prev = lastShown.get(key);
-    if (prev && t - prev.at < windowMs) {
-      prev.alert.repeats += 1;
+    const g = groups.get(key);
+    if (g && t - g.first < windowMs) {
+      Object.assign(g.alert, { ...a, repeats: g.alert.repeats + 1, first_at: g.alert.first_at });
       continue;
     }
-    const copy = { ...a, repeats: 0 };
-    lastShown.set(key, { alert: copy, at: t });
+    const copy = { ...a, repeats: 0, first_at: a.created_at };
+    groups.set(key, { first: t, alert: copy });
     shown.push(copy);
   }
-  return shown.reverse();
+  return shown.sort((x, y) => new Date(y.created_at) - new Date(x.created_at));
 }
