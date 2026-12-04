@@ -52,7 +52,8 @@ export default function ExamIntro() {
             email: user.email
           });
 
-          if (id && userData?.role !== 'admin') {
+          // Admins and tester accounts (users.is_tester) may retake exams.
+          if (id && userData?.role !== 'admin' && userData?.is_tester !== true) {
             const { data: done } = await supabase
               .from('exam_attempts')
               .select('submitted_at, completed_at')
